@@ -1460,6 +1460,17 @@ input::placeholder {
     display: block;
     font-size: var(--fs-read);
   }
+  .stripTools {
+    margin-left: auto;
+    display: flex;
+    gap: 2px;
+  }
+  .stripTools button {
+    padding: 9px;
+  }
+  .stripTools button[aria-pressed="true"] {
+    background: var(--tint);
+  }
   .mobiletabs {
     flex: none;
     display: flex;

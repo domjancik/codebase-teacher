@@ -384,6 +384,15 @@ function App() {
     captioned = active && !!voiceStatus && captions,
     captionText = spokenCue?.text || caption || said,
     presented = active && !narrow && !minimised;
+  const micToggle = (
+    <button
+      title={voiceStatus ? "Disconnect microphone" : "Connect microphone"}
+      disabled={!hasVoice}
+      onClick={() => act(toggleVoice)}
+    >
+      {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
+    </button>
+  );
   const statusChip = (
     <small className="status">
       <i className="dot" />
@@ -464,6 +473,19 @@ function App() {
               <div>
                 <strong>Teacher</strong>
                 {statusChip}
+              </div>
+              {/* Voice stays reachable from both tabs on a narrow screen. */}
+              <div className="stripTools">
+                {voiceStatus && (
+                  <button
+                    title="Captions"
+                    aria-pressed={captions}
+                    onClick={() => setCaptions(!captions)}
+                  >
+                    <ClosedCaption size={16} />
+                  </button>
+                )}
+                {micToggle}
               </div>
             </div>
           )}
@@ -596,17 +618,7 @@ function App() {
                     }}
                   />
                   <div className="composeTools">
-                    <button
-                      title={
-                        voiceStatus
-                          ? "Disconnect microphone"
-                          : "Connect microphone"
-                      }
-                      disabled={!hasVoice}
-                      onClick={() => act(toggleVoice)}
-                    >
-                      {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
-                    </button>
+                    {!narrow && micToggle}
                     {voiceStatus && !hands && (
                       <button
                         className="outline"
