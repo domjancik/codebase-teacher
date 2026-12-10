@@ -525,3 +525,91 @@ test("deleted files cite the base blob and never appear as head code", async () 
     rmSync(repo.dir, { recursive: true, force: true });
   }
 });
+
+test("Explain keeps sourced behavior when the design rationale is missing", async () => {
+  const x = await newLesson(
+    { ...f.input, pr: "https://github.com/fixture/dispatch/pull/17" },
+    "Explain", "codex", "Dev",
+  );
+  const intent = {
+    text: "The team chose this to reduce cost.",
+    kind: "intended" as const,
+    evidence: [ref.id],
+  };
+  const adapter: TeachingRunner = {
+    async *run({ prompt }) {
+      const task = JSON.parse(prompt);
+      assert.equal(task.pullRequest, x.target.pr);
+      assert.equal(task.mergeBase, f.base);
+      yield {
+        type: "completed",
+        value: {
+          ...out, goal: intent.text, title: intent.text, question: "",
+          scene: "graph", claims: [intent, expected],
+          edges: [{ from: 0, to: 1 }],
+          scenarios: [{ name: intent.text, steps: [0, 1] }],
+          unknowns: ["The worker deployment is unknown."],
+        },
+      };
+    },
+  };
+  const finished = waitEvent(x.id, "completed");
+  startTurn(x.id, "", "explain", adapter);
+  await finished;
+  const saved = load(x.id);
+  assert.equal(saved.messages.at(-1)?.text, expected.text);
+  assert.deepEqual(saved.model?.steps, [expected]);
+  assert.deepEqual(saved.card.sources, [ref.id]);
+  assert.equal(saved.board[0].steps[0].label, expected.text);
+  assert.ok(!JSON.stringify(saved).includes(intent.text));
+  assert.ok(saved.card.decisions.includes("The worker deployment is unknown."));
+  assert.match(saved.card.decisions.join(" "), /reason for the change/);
+});
+
+test("Explain requests concrete behavior when the first draft contains only intent", async () => {
+  const x = await newLesson(f.input, "Explain", "codex", "Dev");
+  let calls = 0;
+  const adapter: TeachingRunner = {
+    async *run({ prompt }) {
+      calls++;
+      if (calls === 2) assert.match(JSON.parse(prompt).correction, /implemented/);
+      yield {
+        type: "completed",
+        value: {
+          ...out, question: "",
+          claims: calls === 1
+            ? [{ text: "The team wanted lower latency.", kind: "intended", evidence: [] }]
+            : [expected],
+        },
+      };
+    },
+  };
+  const finished = waitEvent(x.id, "completed");
+  startTurn(x.id, "", "explain", adapter);
+  await finished;
+  assert.equal(calls, 2);
+  assert.equal(load(x.id).messages.at(-1)?.text, expected.text);
+});
+
+test("large PR overviews include the main implementation as well as tests and documentation", async () => {
+  const repo = fixture();
+  try {
+    for (let i = 0; i < 16; i++) {
+      writeFileSync(path.join(repo.dir, "src", "case" + i + ".test.ts"), "export {};\n");
+    }
+    writeFileSync(path.join(repo.dir, "src", "migration.sql"), "CREATE TABLE entries (id INT);\n");
+    writeFileSync(path.join(repo.dir, "README.md"), "The database stores entries.\n");
+    repo.git("add", ".");
+    repo.git("commit", "-qm", "Add storage and coverage");
+    const target = await pin(
+      { ...repo.input, baseRef: repo.head, pr: "https://github.com/fixture/dispatch/pull/17" },
+      "Explain", "Dev",
+    );
+    const diffs = (await evidence(target)).filter((e) => e.kind === "diff");
+    assert.ok(diffs.some((e) => e.path === "src/migration.sql"));
+    assert.ok(diffs.some((e) => e.path === "README.md"));
+    assert.ok(diffs.some((e) => e.path.endsWith(".test.ts")));
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+  }
+});

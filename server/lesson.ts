@@ -228,6 +228,42 @@ function goodSource(e: EvidenceRef, l: Lesson) {
       : e.revision === l.target.head)
   );
 }
+const isDesignSource = (e: EvidenceRef) =>
+  e.kind === "context" || /\.md$/i.test(e.path);
+
+class MissingDesignSource extends Error {}
+
+// Keep only the facts that can still be taught. Scene indexes and free-form
+// metadata belonged to the original draft, so rebuild them from those facts.
+function supportedExplanation(l: Lesson, draft: Output): Output | null {
+  const claims = draft.claims.filter((c) => {
+    if (c.kind !== "intended") return true;
+    const sources = c.evidence.map((id) => l.evidence.find((e) => e.id === id));
+    if (sources.some((e) => !e || !goodSource(e, l)))
+      throw Error("Reply contains missing or unverified evidence.");
+    return sources.some((e) => e && isDesignSource(e));
+  });
+  if (!claims.some((c) => c.kind !== "unresolved" && c.evidence.length))
+    return null;
+  const goal = l.target.pr
+    ? "What the pull request changes"
+    : "What the sources show";
+  return {
+    ...draft,
+    claims,
+    goal,
+    title: goal,
+    scene: "timeline",
+    edges: [],
+    scenarios: [],
+    owners: [],
+    invariants: [],
+    unknowns: [...new Set([
+      ...draft.unknowns,
+      "The reason for the change is unverified from the cited sources.",
+    ])],
+  };
+}
 export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
   if (secret(JSON.stringify(out)))
     throw Error("Reply contains sensitive text.");
@@ -251,6 +287,8 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     throw Error("Ask one question at a time.");
   for (const c of out.claims) {
     const es = refs(c.evidence);
+    if (c.kind === "intended" && !es.some(isDesignSource))
+      throw new MissingDesignSource("Intent needs a design source.");
     if (c.kind !== "unresolved" && !es.length)
       throw Error("Claim needs a source.");
     if (
@@ -262,11 +300,6 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
       );
     if (c.kind === "implemented" && !es.some((e) => e.kind !== "context"))
       throw Error("Implementation needs pinned Git evidence.");
-    if (
-      c.kind === "intended" &&
-      !es.some((e) => e.kind === "context" || /\.md$/i.test(e.path))
-    )
-      throw Error("Intent needs a design source.");
     if (c.kind === "observed" && !es.some((e) => e.observation))
       throw Error(
         "Observed behavior requires a source with environment and time window.",
@@ -444,11 +477,12 @@ export function startTurn(
         .filter((m) => !m.superseded)
         .slice(-16)
         .map(({ role, text }) => ({ role, text }));
-      const query =
+      const gitQuery =
         text ||
         history.filter((m) => m.role === "learner").at(-1)?.text ||
         l.target.track?.description ||
-        "Walk through this change.";
+        "";
+      const query = gitQuery || "Walk through this change.";
       const link = query
         .match(/https:\/\/[^\s<>")]+/)?.[0]
         ?.replace(/[.,;]+$/, "");
@@ -469,7 +503,7 @@ export function startTurn(
           !l.evidence.some((e) => e.text.includes(s) || e.path.includes(s)),
       );
       if (guides || seekContext || needsGit) {
-        const fresh = await evidence(l.target, query);
+        const fresh = await evidence(l.target, gitQuery);
         if (!valid()) return;
         l.evidence = Array.from(
           new Map([...l.evidence, ...fresh].map((e) => [e.id, e])).values(),
@@ -511,7 +545,18 @@ export function startTurn(
             l.context = "Code only · Unblocked unavailable";
           }
       }
-      const bundle = l.evidence.filter((e) => goodSource(e, l)).slice(-32);
+      const available = l.evidence.filter((e) => goodSource(e, l));
+      let bundle = available.slice(-32);
+      if (l.target.pr && !l.model && available.length > 32) {
+        const covered = new Set<string>();
+        const anchors = available.filter((e) => {
+          if (e.kind === "context") return true;
+          if (e.kind !== "diff" || covered.has(e.path)) return false;
+          covered.add(e.path);
+          return true;
+        });
+        bundle = [...new Set([...anchors, ...bundle])].slice(0, 32);
+      }
       let requested =
         action === "retry"
           ? l.target.mode === "Explain"
@@ -531,6 +576,10 @@ export function startTurn(
             : "Teach the selected track objective using the supplied pinned sources. Call out missing links in the path.",
         }),
         revision: l.target.head,
+        ...(l.target.pr && {
+          pullRequest: l.target.pr,
+          mergeBase: l.target.mergeBase,
+        }),
         priorModel: l.model,
         activeScene: l.view,
         history,
@@ -580,23 +629,47 @@ export function startTurn(
         ]),
       );
       const prior = cacheable ? cachedBytes(cacheKey) : null;
-      if (prior) out = output.parse(JSON.parse(prior.toString()));
-      else
-        for await (const event of (adapter ?? runner(l.provider)).run(
-          { prompt },
-          controller.signal,
-        )) {
-          if (!valid()) return;
-          if (event.type === "failed") throw Error(event.reason);
-          if (event.type === "completed") out = event.value;
+      let accepted: TeacherTurn;
+      let request = prompt;
+      for (;;) {
+        if (prior && request === prompt)
+          out = output.parse(JSON.parse(prior.toString()));
+        else {
+          out = undefined;
+          for await (const event of (adapter ?? runner(l.provider)).run(
+            { prompt: request },
+            controller.signal,
+          )) {
+            if (!valid()) return;
+            if (event.type === "failed") throw Error(event.reason);
+            if (event.type === "completed") out = event.value;
+          }
         }
-      if (!valid() || !out) return;
-      await authorize(
-        l,
-        l.evidence.some((e) => e.kind === "context"),
-      );
-      if (!valid()) return;
-      const accepted = validate(l, out, requested);
+        if (!valid() || !out) return;
+        await authorize(l, l.evidence.some((e) => e.kind === "context"));
+        if (!valid()) return;
+        try {
+          accepted = validate(l, out, requested);
+          break;
+        } catch (error) {
+          if (
+            !(error instanceof MissingDesignSource) ||
+            l.target.mode !== "Explain"
+          )
+            throw error;
+          const supported = supportedExplanation(l, out);
+          if (supported) {
+            out = supported;
+            accepted = validate(l, out, requested);
+            break;
+          }
+          if (request !== prompt) throw error;
+          request = JSON.stringify({
+            ...payload,
+            correction: "The draft supplied only unsupported intent. Explain concrete changes visible in the cited code or diff as implemented claims. Put missing rationale in unknowns.",
+          });
+        }
+      }
       if (cacheable && !prior)
         asset(
           cacheKey,

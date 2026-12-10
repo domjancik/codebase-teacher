@@ -212,29 +212,22 @@ export async function evidence(
         ? [{ blob: m[1], file: m[2] }]
         : [];
     });
-  const changed = mergeBase
-    ? new Set(
-        (
-          await git(
-            checkout,
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--name-only",
-            "-z",
-            mergeBase,
-            head,
-            "--",
-            ...paths,
-          )
-        ).split("\0"),
-      )
-    : new Set<string>();
+  const changed = new Map<string, number>();
+  if (mergeBase) {
+    const stats = await git(
+      checkout, "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+      "--numstat", "-z", mergeBase, head, "--", ...paths,
+    );
+    for (const row of stats.split("\0")) {
+      const match = row.match(/^(\d+|-)\t(\d+|-)\t([^\r\n]+)$/);
+      if (match)
+        changed.set(match[3], (Number(match[1]) || 0) + (Number(match[2]) || 0));
+    }
+  }
   const beforeOnly = new Set<string>();
   if (mergeBase) {
     const existing = new Set(files.map((f) => f.file));
-    for (const file of changed) {
+    for (const file of changed.keys()) {
       if (
         !file ||
         existing.has(file) ||
@@ -336,6 +329,21 @@ export async function evidence(
     });
   }
   const ranked = files.sort((a, b) => score(b.file) - score(a.file));
+  const overview = target.pr && !paths.length && changed.size > 12 && !query;
+  let overviewFiles = ranked;
+  if (overview) {
+    const bySize = ranked.filter((f) => changed.has(f.file)).sort(
+      (a, b) => changed.get(b.file)! - changed.get(a.file)!,
+    );
+    const tests = /(?:^|[/._-])(?:__tests__|tests?|spec)(?:[/._-]|$)/i;
+    const docs = /\.md$/i;
+    overviewFiles = [...new Set([
+      ...bySize.filter((f) => !tests.test(f.file) && !docs.test(f.file)).slice(0, 8),
+      ...bySize.filter((f) => tests.test(f.file)).slice(0, 2),
+      ...bySize.filter((f) => docs.test(f.file)).slice(0, 1),
+      ...bySize,
+    ])];
+  }
   // Interleave the track's workspace boundaries so a large service cannot fill the bundle alone.
   const groups = paths.map((p) =>
     ranked.filter((f) => f.file === p || f.file.startsWith(p + "/")),
@@ -346,7 +354,7 @@ export async function evidence(
       )
         .flat()
         .slice(0, 12)
-    : ranked.slice(0, 12);
+    : overviewFiles.slice(0, 12);
   for (const { file, blob } of selected) {
     const size = Number((await git(checkout, "cat-file", "-s", blob)).trim());
     if (size > 250000) continue;
