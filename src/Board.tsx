@@ -1,5 +1,6 @@
 import { request } from "./api";
 import "./diagram.css";
+import { Inline, StepText, plain } from "./Inline";
 import "./pointer.css";
 import { pointerLine, pointerTrack, type PointerTarget } from "./teacher-pointer";
 import type { SpokenCue } from "./voice";
@@ -212,7 +213,7 @@ export function Board({ l, openScene, spokenCue }: {
         >
           {l.board.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.title} · {s.type}
+              {plain(s.title)} · {s.type}
             </option>
           ))}
         </select>
@@ -233,7 +234,9 @@ export function Board({ l, openScene, spokenCue }: {
           <Workflow size={14} />
           {scene.type} scene <span>· {scene.freshness}</span>
         </div>
-        <h2>{scene.title}</h2>
+        <h2>
+          <Inline text={scene.title} />
+        </h2>
         {(scene.scenarios?.length ?? 0) > 0 && (
           <label className="scenario">
             Scenario
@@ -289,7 +292,7 @@ export function Board({ l, openScene, spokenCue }: {
                   <b>{String(i + 1).padStart(2, "0")}</b>
                 )}
                 {s.kind && <small className="kind">{s.kind}</small>}
-                {s.label}
+                <StepText text={s.label} />
                 {scene.type === "graph" &&
                   scene.edges.some((e) => e.from === s.id) && (
                     <ChevronRight size={14} />
@@ -384,14 +387,14 @@ function Graph({
       const step = scene.steps.find((s) => s.id === id)!;
       return (
         <button type="button" aria-pressed={step.id === stepId} data-teacher-pointer={pointed ? "node" : undefined}
-          onClick={() => select(step.id)} title={step.label}>
-          {pointed && <MousePointer2 size={14} aria-hidden="true" />} {step.node || step.label}
+          onClick={() => select(step.id)} title={plain(step.label)}>
+          {pointed && <MousePointer2 size={14} aria-hidden="true" />} {step.node || <Inline text={step.label} />}
         </button>
       );
     };
     const incoming = new Set(scene.edges.map((e) => e.to));
     return (
-      <div className="relationshipDiagram" aria-label={scene.title} role="group">
+      <div className="relationshipDiagram" aria-label={plain(scene.title)} role="group">
         {scene.steps.map((s) => {
           const edges = scene.edges.filter((e) => e.from === s.id);
           if (!edges.length && incoming.has(s.id)) return null;
@@ -401,7 +404,7 @@ function Graph({
               {edges.length > 0 && <ul>
                 {edges.map((edge, i) => (
                   <li key={i}>
-                    <span>{edge.label || "connects to"} <b aria-hidden="true">→</b></span>
+                    <span><Inline text={edge.label || "connects to"} /> <b aria-hidden="true">→</b></span>
                     {node(edge.to)}
                   </li>
                 ))}
@@ -460,7 +463,7 @@ function Graph({
             role="button"
             data-teacher-pointer={pointerId === s.id ? "node" : undefined}
             tabIndex={0}
-            aria-label={s.label}
+            aria-label={plain(s.label)}
             onClick={() => select(s.id)}
             onKeyDown={(e) => {
               if (e.key === "Enter") select(s.id);
@@ -481,7 +484,7 @@ function Graph({
             >
               {i + 1}
             </text>
-            <title>{s.label}</title>
+            <title>{plain(s.label)}</title>
           </g>
         );
       })}

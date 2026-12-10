@@ -648,9 +648,46 @@ input::placeholder {
 .steps button {
   text-align: left;
   justify-content: start;
-  line-height: 1.45;
-  padding: 9px 12px;
+  align-items: baseline;
+  gap: 10px;
+  line-height: 1.5;
+  padding: 11px 14px;
   color: var(--ink);
+}
+.stepText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.steps:not(.graph) .stepText {
+  font-size: var(--fs-read);
+}
+.stepText .lead {
+  display: block;
+  font-weight: 650;
+}
+.stepText strong,
+.scene h2 strong {
+  font-weight: 650;
+}
+.stepText code,
+.scene h2 code,
+.relationshipGroup code {
+  font-size: var(--fs-ui);
+  background: var(--tint);
+  color: var(--deep);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.steps .selected code {
+  background: #fff;
+}
+.scene h2 code {
+  font-size: 0.85em;
+}
+.relationshipGroup button[aria-pressed="true"] code {
+  background: #ffffff26;
+  color: inherit;
 }
 .steps b {
   font-family: var(--mono);
@@ -663,7 +700,20 @@ input::placeholder {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .steps.graph {
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-items: start;
+}
+/* Graph steps are cards: icon and kind on the first row, the text below. */
+.steps.graph button {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.steps.graph .stepText {
+  flex-basis: 100%;
+}
+.steps.graph button > svg:last-child {
+  display: none;
 }
 .comparison button {
   display: grid;
@@ -709,8 +759,15 @@ input::placeholder {
   margin: 0 5px 5px 0;
   font-family: var(--mono);
   font-size: var(--fs-meta);
-  border-radius: 999px;
+  border-radius: 8px;
   padding: 4px 10px;
+  max-width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.evidence button svg {
+  flex: none;
 }
 .source {
   border-radius: 10px;
