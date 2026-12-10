@@ -12,6 +12,7 @@ const common = {
       z.object({
         id: z.string(),
         label: z.string(),
+        node: z.string().optional(),
         evidence: ids.min(1),
         claimIds: ids,
         kind: z
@@ -44,7 +45,7 @@ export const boardScene = z
       .object({
         ...common,
         type: z.literal("graph"),
-        edges: z.array(z.object({ from: z.string(), to: z.string() })),
+        edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional() })),
       })
       .strict(),
   ])

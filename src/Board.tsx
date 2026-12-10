@@ -1,4 +1,5 @@
 import { request } from "./api";
+import "./diagram.css";
 import { useEffect, useState } from "react";
 import {
   BookOpen,
@@ -65,12 +66,15 @@ function Source({ e }: { e: EvidenceRef }) {
     </section>
   );
 }
-export function Board({ l }: { l: Lesson }) {
+export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } | null }) {
   const [manual, setManual] = useState(l.view?.pinned ? l.view.scene : ""),
     [step, setStep] = useState(0),
     [play, setPlay] = useState(false),
     [source, setSource] = useState(""),
     [scenario, setScenario] = useState("");
+  useEffect(() => {
+    if (openScene) setManual(openScene.id);
+  }, [openScene]);
   const scene = l.board.find((s) => s.id === manual) ?? l.board[0];
   useEffect(() => {
     setStep(
@@ -312,6 +316,39 @@ function Graph({
   stepId?: string;
   select: (id: string) => void;
 }) {
+  if (scene.steps.some((s) => s.node)) {
+    const node = (id: string) => {
+      const step = scene.steps.find((s) => s.id === id)!;
+      return (
+        <button type="button" aria-pressed={step.id === stepId}
+          onClick={() => select(step.id)} title={step.label}>
+          {step.node || step.label}
+        </button>
+      );
+    };
+    const incoming = new Set(scene.edges.map((e) => e.to));
+    return (
+      <div className="relationshipDiagram" aria-label={scene.title} role="group">
+        {scene.steps.map((s) => {
+          const edges = scene.edges.filter((e) => e.from === s.id);
+          if (!edges.length && incoming.has(s.id)) return null;
+          return (
+            <div className="relationshipGroup" key={s.id}>
+              {node(s.id)}
+              {edges.length > 0 && <ul>
+                {edges.map((edge, i) => (
+                  <li key={i}>
+                    <span>{edge.label || "connects to"} <b aria-hidden="true">→</b></span>
+                    {node(edge.to)}
+                  </li>
+                ))}
+              </ul>}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
   const pos = (id: string) => {
     const i = scene.steps.findIndex((s) => s.id === id);
     return { x: 55 + (i % 3) * 110, y: 35 + Math.floor(i / 3) * 65 };

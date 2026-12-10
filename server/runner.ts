@@ -52,7 +52,17 @@ export const output = z
     next: z.enum(["listening", "prediction", "clarify", "open"]),
   })
   .strict();
-export type Output = z.infer<typeof output>;
+const diagramOutput = output.extend({
+  scene: z.literal("graph"),
+  claims: z.array(claimSchema.extend({ node: z.string().min(1) })).min(1),
+  edges: z.array(z.object({
+    from: z.number().int(), to: z.number().int(), label: z.string().min(1),
+  }).strict()),
+});
+export type Output = Omit<z.infer<typeof output>, "claims" | "edges"> & {
+  claims: (z.infer<typeof claimSchema> & { node?: string })[];
+  edges: { from: number; to: number; label?: string }[];
+};
 export const skill = readFileSync(
   path.join(root, "skills/system-teacher/SKILL.md"),
   "utf8",
@@ -131,7 +141,7 @@ export type RunEvent =
   | { type: "failed"; reason: string };
 export interface TeachingRunner {
   run(
-    request: { prompt: string },
+    request: { prompt: string; diagram?: boolean },
     signal: AbortSignal,
   ): AsyncGenerator<RunEvent>;
 }
@@ -140,10 +150,11 @@ export function runner(
   bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
 ): TeachingRunner {
   return {
-    async *run({ prompt }, signal) {
+    async *run({ prompt, diagram }, signal) {
       yield { type: "started" };
       try {
-        const schema = jsonSchema(output);
+        const resultSchema = diagram ? diagramOutput : output;
+        const schema = jsonSchema(resultSchema);
         const args =
           p === "codex"
             ? codexArgs(schema)
@@ -170,7 +181,7 @@ export function runner(
           signal,
           timeout: 150000,
         });
-        const value = output.parse(parseResult(p, raw));
+        const value = resultSchema.parse(parseResult(p, raw));
         if (signal.aborted) yield { type: "cancelled" };
         else yield { type: "completed", value };
       } catch (e) {

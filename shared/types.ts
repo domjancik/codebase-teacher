@@ -70,6 +70,7 @@ export type MentalModel = {
   unknowns: string[];
 };
 export type Step = {
+  node?: string;
   id: string;
   label: string;
   evidence: string[];
@@ -90,10 +91,11 @@ export type BoardScene = SceneBase &
   (
     | { type: "code" | "diff"; source: string }
     | { type: "timeline" }
-    | { type: "graph"; edges: { from: string; to: string }[] }
+    | { type: "graph"; edges: { from: string; to: string; label?: string }[] }
     | { type: "comparison" }
   );
 export type Message = {
+  sceneId?: string;
   superseded?: boolean;
   id: string;
   role: "teacher" | "learner";

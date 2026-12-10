@@ -355,6 +355,7 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     .map((c) => ({
       id: hash(c.text + c.evidence.join()).slice(0, 12),
       label: c.text,
+      ...(c.node && { node: c.node }),
       kind: c.kind,
       evidence: c.evidence,
       claimIds: [hash(c.text).slice(0, 12)],
@@ -393,6 +394,7 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
         ...base,
         type: "graph",
         edges: out.edges.map((edge) => ({
+          ...(edge.label && { label: edge.label }),
           from: stepId(edge.from),
           to: stepId(edge.to),
         })),
@@ -482,6 +484,10 @@ export function startTurn(
         history.filter((m) => m.role === "learner").at(-1)?.text ||
         l.target.track?.description ||
         "";
+      const diagram = !privatePass && ["explain", "answer", "retry"].includes(action) &&
+        /\b(diagrams?|flowcharts?|erds?|visuali[sz]e|draw|sketch)\b/i.test(
+          text || (action === "retry" ? gitQuery : ""),
+        );
       const query = gitQuery || "Walk through this change.";
       const link = query
         .match(/https:\/\/[^\s<>")]+/)?.[0]
@@ -502,9 +508,11 @@ export function startTurn(
         (s) =>
           !l.evidence.some((e) => e.text.includes(s) || e.path.includes(s)),
       );
-      if (guides || seekContext || needsGit) {
+      let diagramSources: EvidenceRef[] = [];
+      if (guides || seekContext || needsGit || diagram) {
         const fresh = await evidence(l.target, gitQuery);
         if (!valid()) return;
+        if (diagram) diagramSources = fresh;
         l.evidence = Array.from(
           new Map([...l.evidence, ...fresh].map((e) => [e.id, e])).values(),
         );
@@ -557,6 +565,12 @@ export function startTurn(
         });
         bundle = [...new Set([...anchors, ...bundle])].slice(0, 32);
       }
+      if (diagram) {
+        const freshIds = new Set(diagramSources.map((e) => e.id));
+        const fresh = available.filter((e) => freshIds.has(e.id));
+        const declarations = fresh.filter((e) => /^\s*CREATE (?:TABLE|SCHEMA)\b/im.test(e.text) && e.kind === "code");
+        bundle = [...new Set([...declarations, ...fresh, ...bundle])].slice(0, 32);
+      }
       let requested =
         action === "retry"
           ? l.target.mode === "Explain"
@@ -579,6 +593,9 @@ export function startTurn(
         ...(l.target.pr && {
           pullRequest: l.target.pr,
           mergeBase: l.target.mergeBase,
+        }),
+        ...(diagram && {
+          diagram: "Build a graph answering the latest learner request. Give each evidenced entity a short node name, describe it in the claim, and label each evidenced relationship with a short verb phrase. For a database diagram include the new schema and tables, distinguish containment, audit triggers and actual foreign keys, and cite the defining migration or model. Leave unsupported relationships out. Use short plain text and no markup.",
         }),
         priorModel: l.model,
         activeScene: l.view,
@@ -613,6 +630,7 @@ export function startTurn(
       const prompt = JSON.stringify(payload);
       let out: Output | undefined;
       const cacheable =
+        !diagram &&
         !adapter &&
         (privatePass || action === "explain") &&
         !text &&
@@ -637,7 +655,7 @@ export function startTurn(
         else {
           out = undefined;
           for await (const event of (adapter ?? runner(l.provider)).run(
-            { prompt: request },
+            { prompt: request, diagram },
             controller.signal,
           )) {
             if (!valid()) return;
@@ -645,11 +663,14 @@ export function startTurn(
             if (event.type === "completed") out = event.value;
           }
         }
-        if (!valid() || !out) return;
+        if (!valid()) return;
+        if (!out) throw Error("The teacher stopped before replying. Retry this turn.");
         await authorize(l, l.evidence.some((e) => e.kind === "context"));
         if (!valid()) return;
         try {
           accepted = validate(l, out, requested);
+          if (diagram && accepted.board?.type !== "graph")
+            throw Error("The teacher could not build a diagram from the cited sources. Retry this turn.");
           break;
         } catch (error) {
           if (
@@ -658,7 +679,7 @@ export function startTurn(
           )
             throw error;
           const supported = supportedExplanation(l, out);
-          if (supported) {
+          if (supported && !diagram) {
             out = supported;
             accepted = validate(l, out, requested);
             break;
@@ -705,6 +726,8 @@ export function startTurn(
         ];
         msg(current, "teacher", accepted.reply, ids, turn);
         current.messages.at(-1)!.assessments = out.assessments;
+        if (accepted.board?.type === "graph")
+          current.messages.at(-1)!.sceneId = accepted.board.id;
         if (current.state === "prediction" && out.assessments.length)
           current.metrics.transfer = out.assessments.every(
             (a) => a.status === "supported",

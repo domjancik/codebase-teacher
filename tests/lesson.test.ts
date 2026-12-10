@@ -613,3 +613,67 @@ test("large PR overviews include the main implementation as well as tests and do
     rmSync(repo.dir, { recursive: true, force: true });
   }
 });
+
+test("retry of an unanswered diagram request reads pinned table declarations and links the graph to chat", async () => {
+  const repo = fixture();
+  try {
+    const migration = "src/migration.sql";
+    writeFileSync(path.join(repo.dir, migration), [
+      "CREATE SCHEMA store;",
+      ...Array(100).fill("-- padding"),
+      "CREATE TABLE store.orders (id INT);",
+    ].join("\n"));
+    repo.git("add", migration);
+    repo.git("commit", "-qm", "Add store schema");
+    const x = await newLesson(repo.input, "Explain", "codex", "Developer");
+    const before = x.board[0];
+    x.view = { scene: before.id, step: before.steps[0].id, pinned: true };
+    x.model = { goal: "Prior turn", steps: [], owners: [], invariants: [], unknowns: [] };
+    x.evidence = x.evidence.filter((e) => e.path !== migration || before.evidence.includes(e.id));
+    const question = "Can you make a diagram of the new schemas in this PR?";
+    x.messages.push({ id: "learner", role: "learner", text: question, time: Date.now(), evidence: [] });
+    save(x);
+    const done = waitEvent(x.id, "completed");
+    startTurn(x.id, "", "retry", {
+      async *run({ prompt, diagram }) {
+        assert.equal(diagram, true);
+        const payload = JSON.parse(prompt);
+        const sources = payload.evidence as Lesson["evidence"];
+        const schema = sources.find((e) => e.path === migration && e.text === "CREATE SCHEMA store;")!;
+        const table = sources.find((e) => e.path === migration && e.start === 102 && e.text.startsWith("CREATE TABLE"))!;
+        yield { type: "completed", value: {
+          ...out, scene: "graph", question: "",
+          claims: [
+            { node: "store", text: "The migration creates store.", kind: "implemented", evidence: [schema.id] },
+            { node: "orders", text: "The orders table is in store.", kind: "implemented", evidence: [table.id] },
+          ],
+          edges: [{ from: 0, to: 1, label: "contains" }],
+        } };
+      },
+    });
+    await done;
+    const saved = load(x.id);
+    const graph = saved.board[0];
+    assert.equal(saved.messages.at(-1)?.sceneId, graph.id);
+    assert.equal(graph.type, "graph");
+    assert.deepEqual(graph.steps.map((s) => s.node), ["store", "orders"]);
+    assert.equal(graph.edges[0].label, "contains");
+    assert.equal(saved.view?.scene, before.id);
+    assert.equal(saved.messages.filter((m) => m.text === question).length, 1);
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+  }
+});
+
+test("a runner that stops before delivering a reply leaves a retryable turn", async () => {
+  const x = await newLesson(f.input, "Explain", "codex", "Developer");
+  const done = waitEvent(x.id, "failed");
+  startTurn(x.id, "Explain the handler.", "answer", {
+    async *run() { yield { type: "started" }; },
+  });
+  await done;
+  const saved = load(x.id);
+  assert.equal(saved.active, null);
+  assert.equal(saved.state, "error");
+  assert.match(saved.messages.at(-1)!.text, /Retry this turn/);
+});

@@ -107,6 +107,7 @@ router.use(async (req, res, next) => {
   const l = load(id);
   if (l.active && !live(l.id)) {
     l.active = null;
+    l.state = "interrupted";
     publish(l, "recovered");
   }
   if (!["/cancel", "/voice/close"].includes(req.path))

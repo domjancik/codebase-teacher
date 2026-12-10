@@ -245,6 +245,7 @@ export async function evidence(
       if (beforeOnly.size >= 12) break;
     }
   }
+  const schemaQuery = /\b(schemas?|tables?|erds?|entity.relationship)\b/i.test(query);
   const terms = query
     .toLowerCase()
     .split(/[^\w./]+/)
@@ -280,6 +281,8 @@ export async function evidence(
   }
   function score(f: string) {
     return (
+      (schemaQuery && /(?:\.sql$|(?:^|\/)schema[./])/i.test(f) &&
+        (!mergeBase || changed.has(f)) ? 100 : 0) +
       (symbolFiles.has(f) ? 60 : 0) +
       (changed.has(f) ? 30 : 0) +
       terms.filter((t) => f.toLowerCase().includes(t)).length * 40 +
@@ -405,6 +408,18 @@ export async function evidence(
         );
       }
       continue;
+    }
+    if (schemaQuery && /\.sql$/i.test(file) && !beforeOnly.has(file)) {
+      let count = 0;
+      for (let i = 0; i < lines.length && count < 12; i++) {
+        if (!/^\s*CREATE (?:TABLE|SCHEMA|TRIGGER)\b/i.test(lines[i])) continue;
+        let end = i;
+        while (end + 1 < lines.length && end - i < 48 && !/;/.test(lines[end]))
+          end++;
+        const excerpt = lines.slice(i, end + 1).join("\n").slice(0, 6500);
+        add(file, excerpt, "code", i + 1, i + excerpt.split("\n").length, blob);
+        count++;
+      }
     }
     let start = 1;
     if (mergeBase && changed.has(file)) {

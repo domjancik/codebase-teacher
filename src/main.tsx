@@ -67,6 +67,7 @@ function App() {
     [hasVoice, setHasVoice] = useState(false),
     [setup, setSetup] = useState(true),
     [tab, setTab] = useState("board"),
+    [openScene, setOpenScene] = useState<{ id: string } | null>(null),
     [panel, setPanel] = useState<Panel>(null),
     [dialog, setDialog] = useState<any>(null),
     [recap, setRecap] = useState(""),
@@ -105,6 +106,7 @@ function App() {
     update(next);
     localStorage.setItem("teacher.lesson", next.id);
     setSetup(false);
+    setOpenScene(null);
     setTab(next.target.mode === "Explain" ? "board" : "chat");
     setPanel(null);
     setErr("");
@@ -396,6 +398,14 @@ function App() {
                     {m.superseded ? " · SUPERSEDED" : ""}
                   </small>
                   <p>{m.text}</p>
+                  {m.sceneId && l.board.some((s) => s.id === m.sceneId) && (
+                    <button onClick={() => {
+                      setOpenScene({ id: m.sceneId! });
+                      setTab("board");
+                    }}>
+                      <GitBranch size={14} /> View diagram
+                    </button>
+                  )}
                   {m.evidence.length > 0 && (
                     <details>
                       <summary>
@@ -462,9 +472,10 @@ function App() {
                 ))}
               </div>
             )}
-            {active && l.state === "error" && (
+            {active && !l.active && (l.state === "error" || l.state === "interrupted" ||
+              l.messages.at(-1)?.role === "learner") && (
               <button onClick={() => act(() => command("retry"))}>
-                Retry turn
+                {l.messages.at(-1)?.role === "learner" ? "Retry unanswered message" : "Retry turn"}
               </button>
             )}
             <div className="composer">
@@ -692,7 +703,7 @@ function App() {
                       </button>
                     </div>
                   </div>
-                  <Board key={l.id} l={l} />
+                  <Board key={l.id} l={l} openScene={openScene} />
                 </>
               )
             )}
