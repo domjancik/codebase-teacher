@@ -95,6 +95,7 @@ export type BoardScene = SceneBase &
     | { type: "comparison" }
   );
 export type Message = {
+  updatedDirections?: string;
   sceneId?: string;
   superseded?: boolean;
   id: string;

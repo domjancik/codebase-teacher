@@ -30,6 +30,8 @@ Git reads come from commit objects. PR diffs start at the merge base. A deleted 
 
 **Explain** opens with the source board and builds a sourced explanation. **Teach-back** opens with one question and conceals the reference board. When you give a correct partial answer, the teacher acknowledges what you covered and asks for the next step. **Align a feature** collects the intended change and compares it with the implementation. Paste a ticket or ADR URL to request organizational evidence. The teacher leaves disagreement open when it cannot verify the account.
 
+Steer the teacher by speaking or sending a message, even while it is responding. For example, “Stay on the PR build and give me one hint.” Say “for the rest of this lesson” to keep a preference across turns. You can change or clear it in the same conversation.
+
 Use the runner selector between turns or during research. A switch cancels the old turn. The application retains the transcript, revision and committed board. An invalid reply offers **Retry turn**. The teacher checks source IDs, revision and freshness before accepting a reply. A conflicting assessment also needs a matching quotation in pinned code, a test, or a diff.
 
 Select a scene to inspect its evidence. **Pin scene** holds your place through new turns. **Follow teacher** resumes automatic navigation. Timelines support stepping, scrubbing and manual playback. An explanation can include a source-linked graph, an alternate scenario or a comparison of intent and implementation. Manual playback is independent of narration.

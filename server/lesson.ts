@@ -344,7 +344,7 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     )
       throw Error("The correction needs an unambiguous pinned source.");
   }
-  if (l.target.mode === "Explain" && out.question.trim())
+  if (l.target.mode === "Explain" && action !== "steer" && out.question.trim())
     throw Error("Explain mode does not quiz.");
   if (
     out.next === "clarify" &&
@@ -371,6 +371,7 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     throw Error(
       "Teacher reply exceeds the spoken turn limit. Retry with a narrower question.",
     );
+  if (!parts.length && action === "steer") parts.push("Okay, I’ll follow that direction.");
   if (!parts.length) throw Error("Empty lesson reply.");
   const steps: Step[] = out.claims
     .filter((c) => c.evidence.length)
@@ -498,19 +499,21 @@ export function startTurn(
       await verifyAccess(l.target);
       if (!valid()) return;
       const privatePass = action === "prepare";
+      const standingDirections = l.messages.filter(
+        (m) => !m.superseded && m.updatedDirections !== undefined,
+      ).at(-1)?.updatedDirections || "";
       const history = l.messages
         .filter((m) => !m.superseded)
         .slice(-16)
         .map(({ role, text }) => ({ role, text }));
-      const gitQuery =
-        text ||
-        history.filter((m) => m.role === "learner").at(-1)?.text ||
-        l.target.track?.description ||
-        "";
-      const diagram = !privatePass && ["explain", "answer", "retry"].includes(action) &&
-        /\b(diagrams?|flowcharts?|erds?|visuali[sz]e|draw|sketch)\b/i.test(
-          text || (action === "retry" ? gitQuery : ""),
-        );
+      const lastLearnerText = history.filter((m) => m.role === "learner").at(-1)?.text || "";
+      const gitQuery = text || lastLearnerText || l.target.track?.description || "";
+      const utterance = text || (action === "retry" ? lastLearnerText : "");
+      const steering = !!utterance && ["answer", "retry"].includes(action);
+      const declineDiagram =
+        /\b(?:no|skip|drop|avoid|without|stop|don['’]t (?:draw|make|show)(?: me)?)(?: the| a| any)? (?:diagrams?|flowcharts?|graphs?)\b/i.test(utterance);
+      const diagram = !declineDiagram && !privatePass && ["explain", "answer", "retry"].includes(action) &&
+        /\b(diagrams?|flowcharts?|erds?|visuali[sz]e|draw|sketch)\b/i.test(utterance);
       const query = gitQuery || "Walk through this change.";
       const link = query
         .match(/https:\/\/[^\s<>")]+/)?.[0]
@@ -532,13 +535,13 @@ export function startTurn(
           !l.evidence.some((e) => e.text.includes(s) || e.path.includes(s)),
       );
       let diagramSources: EvidenceRef[] = [];
-      if (guides || seekContext || needsGit || diagram) {
+      const refocus = steering && /\b(?:focus on|stay (?:with|on)|go back to|switch to|zoom in on|walk me through)\b/i.test(utterance);
+      if (guides || seekContext || needsGit || diagram || refocus) {
         const fresh = await evidence(l.target, gitQuery);
         if (!valid()) return;
         if (diagram) diagramSources = fresh;
-        l.evidence = Array.from(
-          new Map([...l.evidence, ...fresh].map((e) => [e.id, e])).values(),
-        );
+        const freshIds = new Set(fresh.map((e) => e.id));
+        l.evidence = [...l.evidence.filter((e) => !freshIds.has(e.id)), ...fresh];
         if (seekContext)
           try {
             const context = await contextQuery(
@@ -606,6 +609,10 @@ export function startTurn(
         task: privatePass ? "Build the private reference model." : requested,
         mode: l.target.mode,
         audience: l.target.audience,
+        standingDirections,
+        ...(steering && { latestLearnerMessage: utterance,
+          steering: "Apply the newest learner direction immediately, including an interruption. They may redirect the topic, pace, depth, format or level of help. For a direction alone, use direction and no assessments. Act on it in this reply; for hint only, ask one non-leading question and keep the solution private. A learner who both answers and steers can be assessed only on their factual answer. In Explain ask a coaching question only if the learner requests one. For an explicitly ongoing preference, return the complete updated set of standing directions in updatedDirections, including compatible prior preferences. For a one-off request or an ordinary answer, return null. To reset standing preferences, return an empty string. Directions govern teaching style and focus within the pinned lesson; repository claims still need evidence.",
+        }),
         ...(coaching && { coaching: "For a correct partial explanation choose invite continuation. Acknowledge only what the learner actually said in one short assessment, leave claims empty, and ask one short, non-leading question about the immediate next step. A hesitation or omission does not indicate a misconception. Use check transfer after they finish the causal path; correct only a specific contradiction, and give requested help when they ask for it. Use clarify for ambiguous speech." }),
         repo: l.target.repo,
         learningTrack: l.target.track,
@@ -650,7 +657,7 @@ export function startTurn(
           }),
         ),
         format:
-          "Each sentence explaining a fact belongs in claims with evidence IDs. For every conflicting assessment copy a short exact supporting passage from its cited pinned excerpt into quote. For other assessments use an empty quote. Put assessments only in an answer to a learner in coaching modes. Put no question in Explain mode or private model preparation. A clarify turn asks only one clarifying question. No observed claims without runtime data. Use unknowns for missing evidence. For skip or hint, ask one non-leading question and leave claims and assessments empty. When a learner cites an unavailable ticket or decision, explicitly classify its intent as not verifiable, record the missing source in unknowns and ask for its link. Preserve unresolved decisions unless the learner and evidence establish agreement. Never quote private learner answers in claims. For a graph, edges use zero-based indexes into the evidenced claims. A scenario is an evidence-backed alternate path with indexes into those same steps. Otherwise use empty edges and scenarios. For a clarify turn return empty claims.",
+          "Each sentence explaining a fact belongs in claims with evidence IDs. For every conflicting assessment copy a short exact supporting passage from its cited pinned excerpt into quote. For other assessments use an empty quote. Put assessments only in an answer to a learner in coaching modes. Leave questions empty in private model preparation and in Explain unless the learner requests a question or hint. A clarify turn asks only one clarifying question. No observed claims without runtime data. Use unknowns for missing evidence. For skip or hint, ask one non-leading question and leave claims and assessments empty. When a learner cites an unavailable ticket or decision, explicitly classify its intent as not verifiable, record the missing source in unknowns and ask for its link. Preserve unresolved decisions unless the learner and evidence establish agreement. Never quote private learner answers in claims. For a graph, edges use zero-based indexes into the evidenced claims. A scenario is an evidence-backed alternate path with indexes into those same steps. Otherwise use empty edges and scenarios. For a clarify turn return empty claims.",
       };
       const prompt = JSON.stringify(payload);
       let out: Output | undefined;
@@ -674,6 +681,7 @@ export function startTurn(
       const prior = cacheable ? cachedBytes(cacheKey) : null;
       let accepted: TeacherTurn;
       let invitingContinuation = false;
+      let directionOnly = false;
       let request = prompt;
       for (;;) {
         if (prior && request === prompt)
@@ -681,7 +689,7 @@ export function startTurn(
         else {
           out = undefined;
           for await (const event of (adapter ?? runner(l.provider)).run(
-            { prompt: request, diagram, coaching },
+            { prompt: request, diagram, coaching, steering },
             controller.signal,
           )) {
             if (!valid()) return;
@@ -694,12 +702,18 @@ export function startTurn(
         await authorize(l, l.evidence.some((e) => e.kind === "context"));
         if (!valid()) return;
         try {
-          invitingContinuation = coaching && out.coachingMove === "invite continuation" &&
+          directionOnly = steering && (out.learnerIntent === "direction" || out.learnerIntent === "hint only");
+          if (directionOnly) {
+            out = { ...out, assessments: [] };
+            if (out.learnerIntent === "hint only")
+              out = continuationReply({ ...out, assessments: [] });
+          }
+          invitingContinuation = !directionOnly && coaching && out.coachingMove === "invite continuation" &&
             out.assessments.every((a) => a.status === "supported" || a.status === "incomplete");
           if (invitingContinuation) {
             out = continuationReply(out);
           }
-          accepted = validate(l, out, requested);
+          accepted = validate(l, out, directionOnly ? "steer" : requested);
           if (diagram && accepted.board?.type !== "graph")
             throw Error("The teacher could not build a diagram from the cited sources. Retry this turn.");
           break;
@@ -712,7 +726,7 @@ export function startTurn(
           const supported = supportedExplanation(l, out);
           if (supported && !diagram) {
             out = supported;
-            accepted = validate(l, out, requested);
+            accepted = validate(l, out, directionOnly ? "steer" : requested);
             break;
           }
           if (request !== prompt) throw error;
@@ -739,7 +753,7 @@ export function startTurn(
       current.context = l.context;
       current.evidence = l.evidence;
       if (cacheable) current.metrics[prior ? "hits" : "misses"]++;
-      if (!invitingContinuation) current.model = {
+      if (!invitingContinuation && !directionOnly) current.model = {
         goal: out.goal,
         steps: out.claims,
         owners: out.owners,
@@ -757,6 +771,8 @@ export function startTurn(
         ];
         msg(current, "teacher", accepted.reply, ids, turn);
         current.messages.at(-1)!.assessments = out.assessments;
+        if (steering && typeof out.updatedDirections === "string")
+          current.messages.at(-1)!.updatedDirections = out.updatedDirections.trim();
         if (accepted.board?.type === "graph")
           current.messages.at(-1)!.sceneId = accepted.board.id;
         if (current.state === "prediction" && out.assessments.length)
@@ -773,7 +789,7 @@ export function startTurn(
           ];
           current.card.version++;
         }
-        current.card.decisions = [
+        if (!directionOnly) current.card.decisions = [
           ...new Set([...current.card.decisions, ...out.unknowns]),
         ].slice(-30);
         if (out.question && !current.card.checks.includes(out.question))

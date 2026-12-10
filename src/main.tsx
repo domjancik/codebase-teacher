@@ -288,6 +288,7 @@ function App() {
   }
   const active = !!l && !setup,
     working = active && !!l.active,
+    stopTurn = working && !draft.trim(),
     track = active ? l.target.track : undefined,
     mood: Mood =
       voiceStatus === "Speaking"
@@ -538,10 +539,10 @@ function App() {
                 )}
                 <button
                   className="send"
-                  aria-label={working ? "Stop turn" : "Send message"}
+                  aria-label={stopTurn ? "Stop turn" : "Send message"}
                   disabled={!active || (!working && !draft.trim())}
                   onClick={() =>
-                    working
+                    stopTurn
                       ? act(async () => {
                           voice.current?.stopSpeech();
                           await request(path("cancel"), {});
@@ -549,7 +550,7 @@ function App() {
                       : submit()
                   }
                 >
-                  {working ? <Square size={13} /> : <ArrowUp size={16} />}
+                  {stopTurn ? <Square size={13} /> : <ArrowUp size={16} />}
                 </button>
               </div>
             </div>

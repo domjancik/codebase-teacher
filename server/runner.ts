@@ -61,7 +61,14 @@ const diagramOutput = output.extend({
 });
 const coachingMove = z.enum(["invite continuation", "clarify", "correct", "give requested help", "check transfer"]);
 const coachingOutput = output.extend({ coachingMove });
+const steeringFields = {
+  learnerIntent: z.enum(["answer or question", "direction", "hint only"]),
+  // Null keeps the previous setting. An empty string clears it.
+  updatedDirections: z.string().max(600).nullable(),
+};
 export type Output = Omit<z.infer<typeof output>, "claims" | "edges"> & {
+  learnerIntent?: z.infer<typeof steeringFields.learnerIntent>;
+  updatedDirections?: string | null;
   coachingMove?: z.infer<typeof coachingMove>;
   claims: (z.infer<typeof claimSchema> & { node?: string })[];
   edges: { from: number; to: number; label?: string }[];
@@ -144,7 +151,7 @@ export type RunEvent =
   | { type: "failed"; reason: string };
 export interface TeachingRunner {
   run(
-    request: { prompt: string; diagram?: boolean; coaching?: boolean },
+    request: { prompt: string; diagram?: boolean; coaching?: boolean; steering?: boolean },
     signal: AbortSignal,
   ): AsyncGenerator<RunEvent>;
 }
@@ -153,10 +160,11 @@ export function runner(
   bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
 ): TeachingRunner {
   return {
-    async *run({ prompt, diagram, coaching }, signal) {
+    async *run({ prompt, diagram, coaching, steering }, signal) {
       yield { type: "started" };
       try {
-        const resultSchema = diagram ? diagramOutput : coaching ? coachingOutput : output;
+        const baseSchema = diagram ? diagramOutput : coaching ? coachingOutput : output;
+        const resultSchema = steering ? baseSchema.extend(steeringFields) : baseSchema;
         const schema = jsonSchema(resultSchema);
         const args =
           p === "codex"

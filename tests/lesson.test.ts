@@ -706,3 +706,52 @@ test("partial teach-back credits the learner and leaves the reference path priva
   assert.deepEqual(saved.model,original);
   assert.equal(saved.state,"listening");
 });
+
+test("steering interrupts a pending answer and scopes ongoing directions to the lesson", async () => {
+  const x = await newLesson(f.input, "Teach-back", "codex", "Dev");
+  x.model = { goal: "Trace a job", steps: [expected], owners: [], invariants: [], unknowns: [] };
+  save(x);
+  let release!: () => void, entered!: () => void;
+  const waiting = new Promise<void>((resolve) => { entered = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  startTurn(x.id, "Walk me through the worker.", "answer", {
+    async *run() {
+      entered();
+      await gate;
+      yield { type: "completed", value: out };
+    },
+  });
+  await waiting;
+  const turn = async (text: string, direction: string | null, expectedPrior: string) => {
+    const completed = waitEvent(x.id, "completed");
+    startTurn(x.id, text, "answer", {
+      async *run({prompt, steering}) {
+        assert.equal(steering, true);
+        assert.equal(JSON.parse(prompt).standingDirections, expectedPrior);
+        yield { type: "completed", value: {
+          ...out, learnerIntent: "hint only", updatedDirections: direction,
+          assessments: [{status:"incomplete", feedback:"Premature feedback", quote:"", evidence:[ref.id]}],
+          question: "Which component receives the job?",
+        }};
+      },
+    });
+    await completed;
+  };
+  const preference = "Ask one short question at a time.";
+  await turn("Actually, stay on the queue and give me one hint. Keep questions short from now on.", preference, "");
+  release();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const guided = load(x.id);
+  assert.equal(guided.messages.at(-1)?.text, "Which component receives the job?");
+  assert.deepEqual(guided.messages.at(-1)?.assessments, []);
+  assert.deepEqual(guided.model, x.model);
+  assert.equal(guided.board.length, 0);
+  assert.equal(guided.messages.filter((m) => m.role === "teacher").length, x.messages.length + 1);
+  // Exercise history compaction as well as persistence through save/load.
+  for (let i = 0; i < 18; i++)
+    guided.messages.push({id:String(i),role:"teacher",text:"Earlier exchange",time:i,evidence:[]});
+  save(guided);
+  await turn("Just this once, give me a hint.", null, preference);
+  await turn("Clear my preference.", "", preference);
+  await turn("Give me a hint.", null, "");
+});
