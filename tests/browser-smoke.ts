@@ -66,16 +66,13 @@ try {
       });
       return channel;
     };
-    const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () {
-      this.addEventListener(
-        "pause",
-        () => {
-          document.documentElement.dataset.playerPaused = "true";
-        },
-        { once: true },
-      );
-      return play.call(this);
+    const pause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.pause = function () {
+      const wasPlaying = !this.paused && !this.ended;
+      pause.call(this);
+      // load() releases the interrupted stream and can discard the queued DOM pause event.
+      if (wasPlaying && this.paused)
+        document.documentElement.dataset.playerPaused = "true";
     };
   });
   if (process.env.MIC_WAV) {

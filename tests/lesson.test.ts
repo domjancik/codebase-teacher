@@ -721,7 +721,9 @@ test("steering interrupts a pending answer and scopes ongoing directions to the 
       yield { type: "completed", value: out };
     },
   });
+  assert.equal(publicState(load(x.id)).phase, "retrieving");
   await waiting;
+  assert.equal(publicState(load(x.id)).phase, "composing");
   const turn = async (text: string, direction: string | null, expectedPrior: string) => {
     const completed = waitEvent(x.id, "completed");
     startTurn(x.id, text, "answer", {
@@ -742,6 +744,7 @@ test("steering interrupts a pending answer and scopes ongoing directions to the 
   release();
   await new Promise<void>((resolve) => setImmediate(resolve));
   const guided = load(x.id);
+  assert.equal(publicState(guided).phase, null);
   assert.equal(guided.messages.at(-1)?.text, "Which component receives the job?");
   assert.deepEqual(guided.messages.at(-1)?.assessments, []);
   assert.deepEqual(guided.model, x.model);

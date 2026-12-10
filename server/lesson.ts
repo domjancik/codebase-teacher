@@ -34,7 +34,7 @@ import type {
 } from "../shared/types";
 export const events = new EventEmitter();
 events.setMaxListeners(0);
-const jobs = new Map<string, { turn: string; controller: AbortController }>();
+const jobs = new Map<string, { turn: string; controller: AbortController; phase: "retrieving" | "composing" }>();
 export function question(l: Lesson) {
   const { mode, track, pr, repo } = l.target;
   if (mode === "Align a feature") {
@@ -478,7 +478,7 @@ export function startTurn(
   const l = load(id),
     turn = randomUUID(),
     controller = new AbortController();
-  jobs.set(id, { turn, controller });
+  jobs.set(id, { turn, controller, phase: "retrieving" });
   l.active = turn;
   if (revises) {
     const index = l.messages.findIndex((m) => m.id === revises);
@@ -659,6 +659,10 @@ export function startTurn(
         format:
           "Each sentence explaining a fact belongs in claims with evidence IDs. For every conflicting assessment copy a short exact supporting passage from its cited pinned excerpt into quote. For other assessments use an empty quote. Put assessments only in an answer to a learner in coaching modes. Leave questions empty in private model preparation and in Explain unless the learner requests a question or hint. A clarify turn asks only one clarifying question. No observed claims without runtime data. Use unknowns for missing evidence. For skip or hint, ask one non-leading question and leave claims and assessments empty. When a learner cites an unavailable ticket or decision, explicitly classify its intent as not verifiable, record the missing source in unknowns and ask for its link. Preserve unresolved decisions unless the learner and evidence establish agreement. Never quote private learner answers in claims. For a graph, edges use zero-based indexes into the evidenced claims. A scenario is an evidence-backed alternate path with indexes into those same steps. Otherwise use empty edges and scenarios. For a clarify turn return empty claims.",
       };
+      const job = jobs.get(id);
+      if (!job || !valid()) return;
+      job.phase = "composing";
+      publish(load(id), "phase", turn);
       const prompt = JSON.stringify(payload);
       let out: Output | undefined;
       const cacheable =
@@ -836,8 +840,10 @@ export async function refresh(id: string) {
 export function publicState(l: Lesson) {
   const hidden = l.target.mode !== "Explain" && !l.board.length;
   const { model, ...state } = l;
+  const job = jobs.get(l.id);
   return {
     ...state,
+    phase: job && l.active === job.turn ? job.phase : null,
     evidence: hidden ? [] : l.evidence,
     card: hidden
       ? { ...l.card, recap: "", sources: [], decisions: [] }

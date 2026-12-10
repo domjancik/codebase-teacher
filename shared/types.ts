@@ -121,6 +121,7 @@ export type LessonCard = {
   shareStatus: "private";
 };
 export type Lesson = {
+  phase?: "retrieving" | "composing" | null;
   view?: { scene: string; step: string; pinned: boolean };
   id: string;
   target: LessonTarget;
