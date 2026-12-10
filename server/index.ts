@@ -1,3 +1,4 @@
+import { catalog } from "./catalog";
 import express from "express";
 import { z } from "zod";
 import path from "node:path";
@@ -56,6 +57,7 @@ app.use((req, res, next) => {
   }
   next();
 });
+app.get("/api/catalog", async (_req, res) => res.json(await catalog()));
 app.get("/api/config", (_req, res) =>
   res.json({
     target: config.target,
@@ -85,12 +87,16 @@ app.post("/api/lessons", async (req, res) => {
   const v = z
     .object({
       target: targetInput,
+      track: z
+        .object({ repositoryId: z.string(), trackId: z.string() })
+        .strict()
+        .optional(),
       mode: z.enum(["Explain", "Teach-back", "Align a feature"]),
       provider,
       audience: z.string().max(200).default("Developer"),
     })
     .parse(req.body);
-  const l = await newLesson(v.target, v.mode, v.provider, v.audience);
+  const l = await newLesson(v.target, v.mode, v.provider, v.audience, v.track);
   startTurn(l.id, "", v.mode === "Explain" ? "explain" : "prepare");
   res.status(201).json(publicState(load(l.id)));
 });
@@ -188,6 +194,7 @@ router.post("/latest", async (_req, res) => {
     l.target.mode,
     l.provider,
     l.target.audience,
+    l.target.track,
   );
   startTurn(n.id, "", n.target.mode === "Explain" ? "explain" : "prepare");
   res.json(publicState(load(n.id)));

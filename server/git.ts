@@ -27,7 +27,7 @@ export const git = (cwd: string, ...args: string[]) =>
     ],
     { timeout: 12000, limit: args[0] === "ls-tree" ? 32_000_000 : 2_000_000 },
   );
-function remoteId(s: string) {
+export function remoteId(s: string) {
   const clean = s.trim().replace(/^([^@/]+)@([^:]+):/, "ssh://$1@$2/");
   try {
     const u = new URL(clean);
@@ -201,7 +201,8 @@ export async function evidence(
   query = "",
 ): Promise<EvidenceRef[]> {
   const { checkout, head, mergeBase } = target;
-  const files = (await git(checkout, "ls-tree", "-rz", head))
+  const paths = target.track?.paths ?? [];
+  const files = (await git(checkout, "ls-tree", "-rz", head, "--", ...paths))
     .split("\0")
     .flatMap((row) => {
       const m = row.match(/^100(?:644|755) blob ([0-9a-f]+)\t([^\r\n]+)$/);
@@ -223,6 +224,7 @@ export async function evidence(
             mergeBase,
             head,
             "--",
+            ...paths,
           )
         ).split("\0"),
       )
@@ -272,6 +274,7 @@ export async function evidence(
         ...identifiers.flatMap((t) => ["-e", t]),
         head,
         "--",
+        ...paths,
       );
       for (const match of matches.split("\0"))
         if (match.startsWith(head + ":"))
@@ -330,9 +333,19 @@ export async function evidence(
       freshness: "current",
     });
   }
-  for (const { file, blob } of files
-    .sort((a, b) => score(b.file) - score(a.file))
-    .slice(0, 12)) {
+  const ranked = files.sort((a, b) => score(b.file) - score(a.file));
+  // Interleave the track's workspace boundaries so a large service cannot fill the bundle alone.
+  const groups = paths.map((p) =>
+    ranked.filter((f) => f.file === p || f.file.startsWith(p + "/")),
+  );
+  const selected = paths.length
+    ? Array.from({ length: 12 }, (_, i) =>
+        groups.flatMap((group) => (group[i] ? [group[i]] : [])),
+      )
+        .flat()
+        .slice(0, 12)
+    : ranked.slice(0, 12);
+  for (const { file, blob } of selected) {
     const size = Number((await git(checkout, "cat-file", "-s", blob)).trim());
     if (size > 250000) continue;
     const full = await git(checkout, "cat-file", "blob", blob);

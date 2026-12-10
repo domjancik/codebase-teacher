@@ -1,3 +1,5 @@
+import { applyTrack } from "./catalog";
+import type { TrackSelection } from "../shared/types";
 import { boardScene } from "../shared/board-schema";
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -33,14 +35,37 @@ import type {
 export const events = new EventEmitter();
 events.setMaxListeners(0);
 const jobs = new Map<string, { turn: string; controller: AbortController }>();
-export const question = (l: Lesson) =>
-  l.target.mode === "Align a feature"
-    ? "What are we trying to change, what should stay true, and how would we know it works?"
-    : "Describe " +
-      (l.target.pr
-        ? "PR #" + l.target.pr.split("/").pop()
-        : l.target.repo.split("/").pop()) +
-      " in your own words. What changes for the caller?";
+export function question(l: Lesson) {
+  const { mode, track, pr, repo } = l.target;
+  if (mode === "Align a feature") {
+    const scope = track ? " in " + track.title : "";
+    return (
+      "What are we trying to change" +
+      scope +
+      ", what should stay true, and how would we know it works?"
+    );
+  }
+  if (pr) {
+    const scope = track ? " in " + track.title : "";
+    return (
+      "Describe PR #" +
+      pr.split("/").pop() +
+      scope +
+      " in your own words. What changes for the caller?"
+    );
+  }
+  if (track)
+    return (
+      "Walk me through " +
+      track.title +
+      " in your own words. What starts the flow?"
+    );
+  return (
+    "Describe " +
+    repo.split("/").pop() +
+    " in your own words. What changes for the caller?"
+  );
+}
 function msg(
   l: Lesson,
   role: "teacher" | "learner",
@@ -70,10 +95,16 @@ export async function newLesson(
   mode: Mode,
   provider: Provider,
   audience: string,
+  selection?: TrackSelection,
 ) {
   const started = Date.now(),
-    target = await pin(input, mode, audience),
-    sources = await evidence(target);
+    target = await pin(input, mode, audience);
+  if (selection) await applyTrack(target, selection);
+  const sources = await evidence(target);
+  if (selection && !sources.length)
+    throw Error(
+      "This track has no readable sources at the selected revision. Choose another track or ref.",
+    );
   const l: Lesson = {
     id: randomUUID(),
     target,
@@ -399,6 +430,7 @@ export function startTurn(
       const query =
         text ||
         history.filter((m) => m.role === "learner").at(-1)?.text ||
+        l.target.track?.description ||
         "Walk through this change.";
       const link = query
         .match(/https:\/\/[^\s<>")]+/)?.[0]
@@ -427,7 +459,10 @@ export function startTurn(
           try {
             const context = await contextQuery(
               l.provider,
-              query + " Repository " + l.target.repo,
+              query +
+                " Repository " +
+                l.target.repo +
+                (l.target.track ? " · " + l.target.track.title : ""),
               knownUrl,
               controller.signal,
             );
@@ -470,6 +505,11 @@ export function startTurn(
         mode: l.target.mode,
         audience: l.target.audience,
         repo: l.target.repo,
+        learningTrack: l.target.track,
+        ...(l.target.track && {
+          objective:
+            "Teach the selected track objective using the supplied pinned sources. Call out missing links in the path.",
+        }),
         revision: l.target.head,
         priorModel: l.model,
         activeScene: l.view,
@@ -700,6 +740,7 @@ export async function exportCard(l: Lesson) {
   return {
     modelVersion: l.card.version,
     subject: l.target.repo,
+    learningTrack: l.target.track,
     revision: l.target.head,
     recap: l.card.recap,
     checks: l.card.checks,

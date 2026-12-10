@@ -24,7 +24,7 @@ export function load(id: string): Lesson {
 export function history() {
   return db
     .prepare(
-      "SELECT id,json_extract(state,'$.target.repo') repo,json_extract(state,'$.target.head') head,json_extract(state,'$.target.mode') mode FROM lessons ORDER BY rowid DESC LIMIT 80",
+      "SELECT id,json_extract(state,'$.target.repo') repo,json_extract(state,'$.target.head') head,json_extract(state,'$.target.mode') mode,json_extract(state,'$.target.track.title') trackTitle FROM lessons ORDER BY rowid DESC LIMIT 80",
     )
     .all();
 }

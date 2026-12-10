@@ -7,7 +7,22 @@ export type TargetInput = {
   baseRef: string | null;
   headRef: string | null;
 };
+export type TrackSelection = { repositoryId: string; trackId: string };
+export type LearningTrack = {
+  id: string;
+  title: string;
+  description: string;
+  paths: string[];
+};
+export type CatalogRepository = {
+  id: string;
+  name: string;
+  system: string;
+  checkoutPath: string;
+  tracks: LearningTrack[];
+};
 export type LessonTarget = {
+  track?: TrackSelection & Omit<LearningTrack, "id">;
   input: TargetInput;
   repo: string;
   checkout: string;
