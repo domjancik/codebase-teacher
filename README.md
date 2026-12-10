@@ -20,9 +20,9 @@ Open **http://127.0.0.1:4317**. Development mode watches the client bundle and t
 
 
 
-3. For a GitHub PR, enter its HTTPS URL or positive number. A number uses the checkout’s upstream remote when present, then origin. Authenticated `gh` resolves base and head commits. A fork checkout must match the PR’s base or verified head repository.
-4. For offline work, expand **Explicit Git refs** and supply both refs. A self-hosted GitLab merge request or Bitbucket pull request URL can accompany those refs when it matches a checkout remote. For a walkthrough of one commit, choose **Subsystem** and enter a branch or SHA. Its default is `HEAD`.
-5. Select **Explain**, **Teach-back**, or **Align a feature**. Choose the audience, select a runner in the conversation pane, and start the lesson.
+3. For a GitHub PR, choose **Pull request** and enter its HTTPS URL or positive number. A number uses the checkout’s upstream remote when present, then origin. Authenticated `gh` resolves base and head commits. A fork checkout must match the PR’s base or verified head repository.
+4. To compare two local refs offline, choose **Pull request**, expand **Explicit Git refs**, and supply both refs. A self-hosted GitLab merge request or Bitbucket pull request URL can accompany those refs when it matches a checkout remote. To study one commit, choose **Current HEAD** for the checked-out commit or **Other ref** for a branch, tag, or SHA.
+5. Select **Explain**, **Teach-back**, or **Align a feature**. Choose **Audience** and **Runner** at the bottom of the picker, then select **Start lesson**. During a lesson, **Runner** is beside the message field.
 
 Git reads come from commit objects. PR diffs start at the merge base. A deleted file’s diff links to its base-side lines. Missing objects require an operator fetch or different refs. **Check revision** compares the original selection with its current tip. **Switch to latest** opens a separate lesson. The original stays available in **Lesson history**.
 
@@ -49,6 +49,8 @@ If the read fails or returns no cited sources, the lesson shows **Code only**. A
 Setup instructions are available in the [Unblocked MCP guide](https://docs.getunblocked.com/unblocked-mcp/mcp-overview).
 
 ## Voice
+
+On narrow screens, the microphone is beside the teacher above the **Conversation** and **Board** tabs. Once connected, the captions toggle appears there too.
 
 Set `OPENAI_API_KEY` in the server environment or the repository’s `.env`, then restart the server. The app sends browser microphone audio to GPT-Live over WebRTC. The local server negotiates the connection and attaches a control WebSocket. The long-lived key stays on the server and is removed from the environments of Git, CLI and MCP subprocesses.
 
