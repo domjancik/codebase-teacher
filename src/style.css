@@ -498,12 +498,61 @@ nav button,
   letter-spacing: 1px;
 }
 .hello p,
-.message p {
+.message > p {
   font-size: 13px;
   line-height: 1.65;
   white-space: pre-wrap;
   margin-top: 5px;
   overflow-wrap: anywhere;
+}
+.teacherReply {
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.teacherReply :where(p, ul, ol, pre, blockquote, h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+}
+.teacherReply > * + *,
+.teacherReply li > p + p {
+  margin-top: .75em;
+}
+.teacherReply :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.08em;
+  line-height: 1.4;
+}
+.teacherReply :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+.teacherReply li + li {
+  margin-top: .25em;
+}
+.teacherReply blockquote {
+  border-inline-start: 2px solid #b6c7af;
+  padding-inline-start: .8em;
+}
+.teacherReply code {
+  font: .94em/1.5 "IBM Plex Mono", ui-monospace, monospace;
+  background: #edf2e9;
+  color: #274a36;
+  border-radius: 3px;
+  padding: .06em .25em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.teacherReply pre {
+  overflow-x: auto;
+  padding: .75em .9em;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #f5f7f2;
+}
+.teacherReply pre code {
+  padding: 0;
+  background: transparent;
+  white-space: pre;
+  overflow-wrap: normal;
 }
 .learner {
   background: #eaf0e4;

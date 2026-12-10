@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import Markdown from "react-markdown";
 import {
   Activity,
   ArrowUp,
@@ -397,7 +398,15 @@ function App() {
                     {m.role === "teacher" ? "TEACHER" : "YOU"}
                     {m.superseded ? " · SUPERSEDED" : ""}
                   </small>
-                  <p>{m.text}</p>
+                  {m.role === "teacher" ? (
+                    <div className="teacherReply">
+                      <Markdown components={{ img: ({ alt }) => alt || null }}>
+                        {m.text}
+                      </Markdown>
+                    </div>
+                  ) : (
+                    <p>{m.text}</p>
+                  )}
                   {m.sceneId && l.board.some((s) => s.id === m.sceneId) && (
                     <button onClick={() => {
                       setOpenScene({ id: m.sceneId! });
