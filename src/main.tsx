@@ -4,8 +4,8 @@ import { TeacherReply } from "./TeacherReply";
 import {
   Activity,
   ArrowUp,
-  AudioLines,
   Check,
+  ChevronDown,
   CircleHelp,
   ClosedCaption,
   FileText,
@@ -13,23 +13,20 @@ import {
   GitBranch,
   History,
   Layers3,
-  LockKeyhole,
   MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
   PanelRight,
-  Plus,
   RefreshCw,
-  Route,
   Square,
-  Terminal,
   X,
 } from "lucide-react";
 import type { Lesson, TargetInput, Provider } from "../shared/types";
 import { request } from "./api";
 import { Target } from "./Target";
 import { Board } from "./Board";
-import { Avatar, type Mood } from "./Avatar";
+import { Teacher, stateLabel, type TeacherState } from "./Teacher";
 import { type Catalog, loadCatalog } from "./catalog";
 import { LessonVoice, type SpokenCue } from "./voice";
 import "./style.css";
@@ -40,13 +37,29 @@ const empty: TargetInput = {
   baseRef: null,
   headRef: null,
 };
-const moodLabel: Record<Mood, string> = {
-  standby: "Standby",
-  ready: "Ready",
-  reading: "Reading sources",
-  speaking: "Speaking",
-  listening: "Listening",
+const progressText: Record<string, string> = {
+  retrieving: "Looking through the pinned sources…",
+  composing: "Putting the answer together…",
 };
+// The presenter's bubble shows the last thing the teacher said, as plain text:
+// the closing paragraph, which in a lesson is usually the open question.
+function excerpt(text: string) {
+  const blocks = text
+    .replace(/```[\s\S]*?```/g, "")
+    .split(/\n\s*\n/)
+    .map((b) =>
+      b
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/^\s*(?:[#>]+|[-*]|\d+\.)\s+/gm, "")
+        .replace(/[`*]/g, "")
+        .trim(),
+    )
+    .filter(Boolean);
+  const last = blocks.at(-1) ?? "";
+  return last.length > 300
+    ? last.slice(0, 280).replace(/\s+\S*$/, "") + "…"
+    : last;
+}
 function useNarrow() {
   const query = "(max-width: 800px)";
   const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
@@ -82,14 +95,20 @@ function App() {
     [revises, setRevises] = useState(""),
     [caption, setCaption] = useState(""),
     [captions, setCaptions] = useState(true),
-    [level, setLevel] = useState(0),
-    [width, setWidth] = useState(33);
+    [reaction, setReaction] = useState<TeacherState | null>(null),
+    [minimised, setMinimised] = useState(false),
+    [width, setWidth] = useState(30);
   const current = useRef<Lesson | null>(null),
     voice = useRef<LessonVoice | null>(null),
     spoken = useRef(""),
     epoch = useRef(0),
     end = useRef<HTMLDivElement>(null),
-    composer = useRef<HTMLTextAreaElement>(null);
+    composer = useRef<HTMLTextAreaElement>(null),
+    // The microphone level feeds the 3D teacher through a ref, so a level
+    // change does not re-render the app.
+    level = useRef(0),
+    seen = useRef({ lesson: "", message: "", scenes: 0 }),
+    reactionTimer = useRef(0);
   function update(next: Lesson) {
     current.current = next;
     setLesson(next);
@@ -101,7 +120,7 @@ function App() {
     setVS("");
     setSpokenCue(null);
     setHands(true);
-    setLevel(0);
+    level.current = 0;
   }
   function enter(next: Lesson) {
     disconnect();
@@ -182,6 +201,40 @@ function App() {
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [l?.messages.length]);
+  // Short reactions to what just happened: a verdict on the learner's answer,
+  // or a new scene on the board. Opening a lesson does not trigger one.
+  useEffect(() => {
+    if (!l || setup) return;
+    const m = l.messages.at(-1),
+      before = seen.current;
+    let next: TeacherState | null = null;
+    if (before.lesson === l.id) {
+      const verdicts =
+        m?.role === "teacher" && m.id !== before.message
+          ? (m.assessments ?? [])
+          : [];
+      if (verdicts.some((a) => a.status === "conflicting")) next = "concerned";
+      else if (
+        verdicts.length &&
+        verdicts.every((a) => a.status === "supported")
+      )
+        next = "happy";
+      else if (l.board.length > before.scenes) next = "pointing";
+    }
+    seen.current = {
+      lesson: l.id,
+      message: m?.id ?? "",
+      scenes: l.board.length,
+    };
+    if (!next) return;
+    setReaction(next);
+    clearTimeout(reactionTimer.current);
+    reactionTimer.current = window.setTimeout(
+      () => setReaction(null),
+      next === "happy" ? 2200 : 3200,
+    );
+  }, [l?.id, l?.messages.at(-1)?.id, l?.board.length, setup]);
+  useEffect(() => () => clearTimeout(reactionTimer.current), []);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -273,7 +326,9 @@ function App() {
         if (voice.current === session && a?.id === l.id && a.active)
           void request("lessons/" + a.id + "/cancel", { turnId: a.active }).catch(() => {});
       },
-      (v) => setLevel(Math.min(1, v * 5)),
+      (v) => {
+        level.current = Math.min(1, v * 5);
+      },
       (cue) => { if (voice.current === session) setSpokenCue(cue); },
       () => !!current.current?.active,
     );
@@ -291,478 +346,467 @@ function App() {
     }
   }
   const active = !!l && !setup,
-    working = active && !!l.active,
-    stopTurn = working && !draft.trim(),
+    busy = active && !!l.active,
+    stopTurn = busy && !draft.trim(),
     track = active ? l.target.track : undefined,
-    mood: Mood =
+    repoName = active ? l.target.repo.split("/").pop() : "",
+    base: TeacherState =
       voiceStatus === "Speaking"
         ? "speaking"
-        : voiceStatus === "Listening"
-          ? "listening"
-          : working
-            ? "reading"
-            : active
-              ? "ready"
-              : "standby",
-    status = voiceStatus || moodLabel[mood];
-  const presence = (
-    <div className={"presence " + mood}>
-      <Avatar mood={mood} />
-      <div className="presenceText">
-        <strong>Codebase Teacher</strong>
-        <small className="status">
-          <i className="dot" />
-          <span>{status}</span>
-        </small>
-        {active && (
-          <button className="context" onClick={target} title="New lesson">
-            <Route size={12} />
-            <span>
-              {track ? track.title : l.target.repo.split("/").pop()}
-              {" · "}
-              {l.target.head.slice(0, 7)}
-            </span>
-            <Plus size={12} />
-          </button>
-        )}
-      </div>
-    </div>
+        : busy
+          ? l.phase === "retrieving"
+            ? "searching"
+            : "thinking"
+          : voiceStatus === "Listening"
+            ? "listening"
+            : active && l.state === "error"
+              ? "error"
+              : active && draft.trim()
+                ? "attentive"
+                : active
+                  ? "ready"
+                  : "standby",
+    teacherState = busy ? base : (reaction ?? base),
+    status =
+      voiceStatus === "Speaking"
+        ? voiceStatus
+        : busy
+          ? stateLabel[base]
+          : voiceStatus || stateLabel[teacherState],
+    progress = busy ? (progressText[l.phase ?? ""] ?? "Working on it…") : "",
+    lastTeacher = active
+      ? l.messages.filter((m) => m.role === "teacher" && !m.superseded).at(-1)
+      : undefined,
+    said =
+      progress ||
+      (lastTeacher ? excerpt(lastTeacher.text) : "") ||
+      "Ask me about anything in this revision.",
+    captioned = active && !!voiceStatus && captions,
+    captionText = spokenCue?.text || caption || said,
+    presented = active && !narrow && !minimised;
+  const statusChip = (
+    <small className="status">
+      <i className="dot" />
+      <span>{status}</span>
+    </small>
   );
   return (
     <div
       className="app"
-      style={{ "--rail": width + "%", "--level": level } as React.CSSProperties}
+      style={{ "--rail": width + "%" } as React.CSSProperties}
     >
       <header className="top">
         <div className="brand">
           <span>
-            <Layers3 size={22} />
+            <Layers3 size={18} />
           </span>
-          Codebase <strong>Teacher</strong>
+          <b>Codebase Teacher</b>
         </div>
-        <span className="headerLine" />
-        <span className="workspace">
-          {active
-            ? (track ? track.title + " · " : "") + l.target.repo.split("/").pop()
-            : "Learning studio"}
-        </span>
+        {active && (
+          <>
+            <button
+              className="lesson"
+              onClick={target}
+              title="Start another lesson: change system, track or revision"
+            >
+              <b>{track ? track.title : repoName}</b>
+              {track && <span>{repoName}</span>}
+              <code>{l.target.head.slice(0, 7)}</code>
+              <em>Change</em>
+              <ChevronDown size={14} />
+            </button>
+            <span className="modeTag">{l.target.mode}</span>
+          </>
+        )}
         <nav>
           {active && (
-            <button className="newLesson" onClick={target}>
-              <Plus size={15} />
-              <span>New lesson</span>
+            <button
+              aria-label="Lesson recap"
+              onClick={() => act(() => openPanel("recap"))}
+            >
+              <FileText size={15} />
+              <span>Lesson recap</span>
             </button>
           )}
-          <button onClick={() => act(() => openPanel("history"))}>
+          <button
+            aria-label="Lesson history"
+            onClick={() => act(() => openPanel("history"))}
+          >
             <History size={15} />
             <span>Lesson history</span>
           </button>
           <button
+            aria-label="Diagnostics"
             title="Diagnostics"
             onClick={() => act(() => openPanel("diagnostics"))}
           >
             <Activity size={16} />
-            <span>Diagnostics</span>
           </button>
         </nav>
       </header>
-      {narrow && <div className="mobileStage">{presence}</div>}
-      <div className="mobiletabs">
-        <button
-          className={tab === "chat" ? "active" : ""}
-          onClick={() => setTab("chat")}
-        >
-          <MessageSquare />
-          Conversation
-        </button>
-        <button
-          className={tab === "board" ? "active" : ""}
-          onClick={() => setTab("board")}
-        >
-          <PanelRight />
-          Board
-        </button>
-      </div>
-      <main className={"split mobile-" + tab}>
-        <aside className="rail">
-          <div className="railTop">
-            <div className="kicker">
-              <MessageSquare size={14} />
-              CONVERSATION
-            </div>
-            <span className="private">
-              <LockKeyhole size={11} />
-              Private
-            </span>
-          </div>
-          {!narrow && <div className="stage">{presence}</div>}
-          <div className="conversation" aria-live="polite">
-            {!active ? (
-              <div className="hello">
-                <small>TEACHER</small>
-                <p>
-                  Pick a Sample system and a learning track to begin. We’ll
-                  use the pinned source as our reference.
-                </p>
-              </div>
-            ) : (
-              l.messages.map((m) => (
-                <article className={"message " + m.role} key={m.id}>
-                  <small>
-                    {m.role === "teacher" ? "TEACHER" : "YOU"}
-                    {m.superseded ? " · SUPERSEDED" : ""}
-                  </small>
-                  {m.role === "teacher" ? (
-                    <TeacherReply text={m.text} cue={spokenCue?.messageId === m.id ? spokenCue.index : undefined} />
-                  ) : (
-                    <p>{m.text}</p>
-                  )}
-                  {m.sceneId && l.board.some((s) => s.id === m.sceneId && s.type === "graph") && (
-                    <button onClick={() => {
-                      setOpenScene({ id: m.sceneId! });
-                      setTab("board");
-                    }}>
-                      <GitBranch size={14} /> View diagram
-                    </button>
-                  )}
-                  {m.evidence.length > 0 && (
-                    <details>
-                      <summary>
-                        {m.evidence.length} source
-                        {m.evidence.length === 1 ? "" : "s"}
-                      </summary>
-                      {m.evidence.map((id) => {
-                        const e = l.evidence.find((x) => x.id === id);
-                        return (
-                          e && (
-                            <div key={id}>
-                              {e.url ? (
-                                <a
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  href={e.url}
-                                >
-                                  {e.path} · L{e.start}
-                                </a>
-                              ) : (
-                                <code>
-                                  {e.path} · L{e.start}
-                                </code>
-                              )}
-                            </div>
-                          )
-                        );
-                      })}
-                    </details>
-                  )}
-                  {!m.superseded &&
-                    m.id ===
-                      l.messages
-                        .filter((x) => x.role === "learner" && !x.superseded)
-                        .at(-1)?.id && (
-                      <button
-                        className="editReply"
-                        onClick={() => {
-                          setDraft(m.text);
-                          setRevises(m.id);
-                          composer.current?.focus();
-                        }}
-                      >
-                        Revise answer
-                      </button>
-                    )}
-                </article>
-              ))
-            )}
-            {working && <p className="thinking">Reading pinned evidence…</p>}
-            <div ref={end} />
-          </div>
-          <div className="composeArea">
-            {active && l.target.mode !== "Explain" && (
-              <div className="actions">
-                {[
-                  ["skip", "Skip"],
-                  ["hint", "Give me a hint"],
-                  ["explain", "Explain it first"],
-                ].map(([a, b]) => (
-                  <button key={a} onClick={() => act(() => command(a))}>
-                    {b}
-                  </button>
-                ))}
-              </div>
-            )}
-            {active && !l.active && (l.state === "error" || l.state === "interrupted" ||
-              l.messages.at(-1)?.role === "learner") && (
-              <button onClick={() => act(() => command("retry"))}>
-                {l.messages.at(-1)?.role === "learner" ? "Retry unanswered message" : "Retry turn"}
-              </button>
-            )}
-            <div className="composer">
-              <textarea
-                ref={composer}
-                aria-label="Message to teacher"
-                disabled={!active}
-                placeholder={
-                  active ? "Ask your teacher…" : "Start a lesson to chat…"
-                }
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-              />
-              <div className="composeTools">
-                <button
-                  title={
-                    voiceStatus ? "Disconnect microphone" : "Connect microphone"
-                  }
-                  disabled={!active || !hasVoice}
-                  onClick={() => act(toggleVoice)}
-                >
-                  {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
-                </button>
-                {voiceStatus && !hands && (
-                  <button
-                    onPointerDown={(e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      voice.current?.listen(true);
-                    }}
-                    onPointerUp={() => voice.current?.listen(hands)}
-                    onPointerCancel={() => voice.current?.listen(false)}
-                    title="Alt+Space"
-                  >
-                    Hold to talk
-                  </button>
-                )}
-                <button
-                  className="send"
-                  aria-label={stopTurn ? "Stop turn" : "Send message"}
-                  disabled={!active || (!working && !draft.trim())}
-                  onClick={() =>
-                    stopTurn
-                      ? act(async () => {
-                          voice.current?.stopSpeech();
-                          await request(path("cancel"), {});
-                        })
-                      : submit()
-                  }
-                >
-                  {stopTurn ? <Square size={13} /> : <ArrowUp size={16} />}
-                </button>
-              </div>
-            </div>
-            {voiceStatus && (
-              <div className="voiceTools">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={hands}
-                    onChange={(e) => {
-                      setHands(e.target.checked);
-                      voice.current?.setHandsFree(e.target.checked);
-                    }}
-                  />{" "}
-                  Hands-free
-                </label>
-                <button
-                  onClick={() => setCaptions(!captions)}
-                  aria-pressed={captions}
-                >
-                  <ClosedCaption size={14} />
-                  Captions
-                </button>
-              </div>
-            )}
-            <div className="runner">
-              <Terminal size={14} />
-              <label htmlFor="provider">Runner</label>
-              <select
-                id="provider"
-                value={provider}
-                onChange={(e) => {
-                  const p = e.target.value as Provider;
-                  voice.current?.stopSpeech();
-                  if (active)
-                    void act(async () =>
-                      update(await request(path("provider"), { provider: p })),
-                    );
-                  else setP(p);
-                }}
-              >
-                <option value="codex">Codex CLI</option>
-                <option value="claude">Claude Code</option>
-              </select>
-            </div>
-          </div>
-        </aside>
-        <div
-          className="divider"
-          tabIndex={0}
-          role="separator"
-          aria-label="Resize conversation"
-          aria-orientation="vertical"
-          aria-valuenow={width}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft" || e.key === "ArrowRight")
-              setWidth(
-                Math.max(
-                  26,
-                  Math.min(42, width + (e.key === "ArrowLeft" ? -1 : 1)),
-                ),
-              );
-          }}
-          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-          onPointerMove={(e) => {
-            if (e.currentTarget.hasPointerCapture(e.pointerId))
-              setWidth(
-                Math.max(
-                  26,
-                  Math.min(42, (e.clientX / window.innerWidth) * 100),
-                ),
-              );
-          }}
+      {!ready ? (
+        <div className="opening">Opening workspace…</div>
+      ) : setup || !l ? (
+        <Target
+          initial={initial}
+          catalog={catalog}
+          provider={provider}
+          onProvider={setP}
+          onStart={enter}
         />
-        <section className="board">
-          <header className="boardTop">
-            <div className="kicker">
-              <PanelRight size={15} />
-              TEACHING BOARD
+      ) : (
+        <>
+          {narrow && (
+            <div className="strip presence" data-state={teacherState}>
+              <div className="stripFigure">
+                <Teacher state={teacherState} level={level} />
+              </div>
+              <div>
+                <strong>Teacher</strong>
+                {statusChip}
+              </div>
             </div>
-            <span className="revision">
-              <GitBranch size={13} />
-              {active ? l.target.head.slice(0, 8) : "No revision pinned"}
-            </span>
-            {active && (
-              <button title="New lesson" onClick={target}>
-                <Plus size={15} />
-              </button>
-            )}
-          </header>
-          <div className="boardScroll">
-            {!ready ? (
-              <div className="setup">Opening workspace…</div>
-            ) : setup ? (
-              <Target
-                initial={initial}
-                catalog={catalog}
-                provider={provider}
-                onStart={enter}
-              />
-            ) : (
-              l && (
-                <>
-                  <div className="subject">
-                    <div className="eyeline">
-                      <span />
-                      {l.target.mode.toUpperCase()}
-                      {track && <em>· TRACK</em>}
-                    </div>
-                    <h1>{track ? track.title : l.target.repo.split("/").pop()}</h1>
-                    <p>
-                      {track && (
-                        <>
-                          {track.description}
-                          <br />
-                        </>
-                      )}
-                      {l.target.repo.split("/").pop()} ·{" "}
-                      {l.target.pr || l.target.input.headRef} · {l.context}
-                    </p>
-                    {track && track.paths.length > 0 && (
-                      <ul className="trackPaths" aria-label="Track paths">
-                        {track.paths.map((p) => (
-                          <li key={p}>
-                            <code>{p}</code>
-                          </li>
-                        ))}
-                      </ul>
+          )}
+          <div className="mobiletabs">
+            <button
+              className={tab === "chat" ? "active" : ""}
+              onClick={() => setTab("chat")}
+            >
+              <MessageSquare />
+              Conversation
+            </button>
+            <button
+              className={tab === "board" ? "active" : ""}
+              onClick={() => setTab("board")}
+            >
+              <PanelRight />
+              Board
+            </button>
+          </div>
+          <main className={"split mobile-" + tab}>
+            <aside className="rail">
+              <div className="conversation" aria-live="polite">
+                {l.messages.map((m) => (
+                  <article
+                    className={
+                      "message " + m.role + (m.superseded ? " superseded" : "")
+                    }
+                    key={m.id}
+                  >
+                    <span className="srOnly">
+                      {m.role === "teacher" ? "Teacher" : "You"}
+                    </span>
+                    {m.superseded && <small>Superseded</small>}
+                    {m.role === "teacher" ? (
+                      <TeacherReply text={m.text} cue={spokenCue?.messageId === m.id ? spokenCue.index : undefined} />
+                    ) : (
+                      <p>{m.text}</p>
                     )}
-                    <div className="actions">
-                      <button className="switch" onClick={target}>
-                        <Route size={13} />
-                        Change system or track
+                    {m.sceneId && l.board.some((s) => s.id === m.sceneId && s.type === "graph") && (
+                      <button onClick={() => {
+                        setOpenScene({ id: m.sceneId! });
+                        setTab("board");
+                      }}>
+                        <GitBranch size={14} /> View diagram
                       </button>
-                      <button
-                        onClick={() => act(() => request(path("refresh"), {}))}
-                      >
-                        <RefreshCw size={13} />
-                        Check revision
-                      </button>
-                      {l.latest && (
-                        <button
-                          onClick={() =>
-                            act(async () =>
-                              enter(await request(path("latest"), {})),
+                    )}
+                    {m.evidence.length > 0 && (
+                      <details>
+                        <summary>
+                          {m.evidence.length} source
+                          {m.evidence.length === 1 ? "" : "s"}
+                        </summary>
+                        {m.evidence.map((id) => {
+                          const e = l.evidence.find((x) => x.id === id);
+                          return (
+                            e && (
+                              <div key={id}>
+                                {e.url ? (
+                                  <a
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    href={e.url}
+                                  >
+                                    {e.path} · L{e.start}
+                                  </a>
+                                ) : (
+                                  <code>
+                                    {e.path} · L{e.start}
+                                  </code>
+                                )}
+                              </div>
                             )
-                          }
+                          );
+                        })}
+                      </details>
+                    )}
+                    {!m.superseded &&
+                      m.id ===
+                        l.messages
+                          .filter((x) => x.role === "learner" && !x.superseded)
+                          .at(-1)?.id && (
+                        <button
+                          className="editReply"
+                          onClick={() => {
+                            setDraft(m.text);
+                            setRevises(m.id);
+                            composer.current?.focus();
+                          }}
                         >
-                          Switch to latest
+                          Revise answer
                         </button>
                       )}
-                      <button onClick={() => act(() => openPanel("recap"))}>
-                        <FileText size={13} />
-                        Lesson recap
+                  </article>
+                ))}
+                {busy && <p className="thinking">{progress}</p>}
+                <div ref={end} />
+              </div>
+              <div className="composeArea">
+                {l.target.mode !== "Explain" && (
+                  <div className="actions">
+                    {[
+                      ["hint", "Give me a hint"],
+                      ["explain", "Explain it first"],
+                      ["skip", "Skip"],
+                    ].map(([a, b]) => (
+                      <button key={a} onClick={() => act(() => command(a))}>
+                        {b}
                       </button>
+                    ))}
+                  </div>
+                )}
+                {!l.active && (l.state === "error" || l.state === "interrupted" ||
+                  l.messages.at(-1)?.role === "learner") && (
+                  <button className="outline" onClick={() => act(() => command("retry"))}>
+                    {l.messages.at(-1)?.role === "learner" ? "Retry unanswered message" : "Retry turn"}
+                  </button>
+                )}
+                <div className="composer">
+                  <textarea
+                    ref={composer}
+                    aria-label="Message to teacher"
+                    placeholder="Ask your teacher…"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        submit();
+                      }
+                    }}
+                  />
+                  <div className="composeTools">
+                    <button
+                      title={
+                        voiceStatus
+                          ? "Disconnect microphone"
+                          : "Connect microphone"
+                      }
+                      disabled={!hasVoice}
+                      onClick={() => act(toggleVoice)}
+                    >
+                      {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
+                    </button>
+                    {voiceStatus && !hands && (
+                      <button
+                        className="outline"
+                        onPointerDown={(e) => {
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          voice.current?.listen(true);
+                        }}
+                        onPointerUp={() => voice.current?.listen(hands)}
+                        onPointerCancel={() => voice.current?.listen(false)}
+                        title="Alt+Space"
+                      >
+                        Hold to talk
+                      </button>
+                    )}
+                    <select
+                      id="provider"
+                      aria-label="Runner"
+                      title="Runner"
+                      value={provider}
+                      onChange={(e) => {
+                        const p = e.target.value as Provider;
+                        voice.current?.stopSpeech();
+                        void act(async () =>
+                          update(await request(path("provider"), { provider: p })),
+                        );
+                      }}
+                    >
+                      <option value="codex">Codex CLI</option>
+                      <option value="claude">Claude Code</option>
+                    </select>
+                    <button
+                      className="send"
+                      aria-label={stopTurn ? "Stop turn" : "Send message"}
+                      disabled={!busy && !draft.trim()}
+                      onClick={() =>
+                        stopTurn
+                          ? act(async () => {
+                              voice.current?.stopSpeech();
+                              await request(path("cancel"), {});
+                            })
+                          : submit()
+                      }
+                    >
+                      {stopTurn ? <Square size={13} /> : <ArrowUp size={16} />}
+                    </button>
+                  </div>
+                </div>
+                {voiceStatus && (
+                  <div className="voiceTools">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={hands}
+                        onChange={(e) => {
+                          setHands(e.target.checked);
+                          voice.current?.setHandsFree(e.target.checked);
+                        }}
+                      />{" "}
+                      Hands-free
+                    </label>
+                    <button
+                      onClick={() => setCaptions(!captions)}
+                      aria-pressed={captions}
+                    >
+                      <ClosedCaption size={14} />
+                      Captions
+                    </button>
+                  </div>
+                )}
+              </div>
+            </aside>
+            <div
+              className="divider"
+              tabIndex={0}
+              role="separator"
+              aria-label="Resize conversation"
+              aria-orientation="vertical"
+              aria-valuenow={width}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft" || e.key === "ArrowRight")
+                  setWidth(
+                    Math.max(
+                      24,
+                      Math.min(42, width + (e.key === "ArrowLeft" ? -1 : 1)),
+                    ),
+                  );
+              }}
+              onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId))
+                  setWidth(
+                    Math.max(
+                      24,
+                      Math.min(42, (e.clientX / window.innerWidth) * 100),
+                    ),
+                  );
+              }}
+            />
+            <section className={"board" + (presented ? " presented" : "")}>
+              <div className="boardScroll">
+                <div className="subject">
+                  <h1>{track ? track.title : repoName}</h1>
+                  {track && <p>{track.description}</p>}
+                  <div className="meta">
+                    <span>
+                      {repoName} ·{" "}
+                      <code>{l.target.pr || l.target.input.headRef}</code>
+                    </span>
+                    <span>{l.context}</span>
+                  </div>
+                  {track && track.paths.length > 0 && (
+                    <ul className="trackPaths meta" aria-label="Track paths">
+                      {track.paths.map((p) => (
+                        <li key={p}>
+                          <code>{p}</code>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="actions">
+                    <button
+                      onClick={() => act(() => request(path("refresh"), {}))}
+                    >
+                      <RefreshCw size={13} />
+                      Check revision
+                    </button>
+                    {l.latest && (
                       <button
                         onClick={() =>
-                          act(() =>
-                            command(
-                              "research",
-                              draft ||
-                                "Research the rationale for this change.",
-                            ),
+                          act(async () =>
+                            enter(await request(path("latest"), {})),
                           )
                         }
                       >
-                        <CircleHelp size={13} />
-                        Research context
+                        Switch to latest
                       </button>
-                    </div>
+                    )}
+                    <button
+                      onClick={() =>
+                        act(() =>
+                          command(
+                            "research",
+                            draft || "Research the rationale for this change.",
+                          ),
+                        )
+                      }
+                    >
+                      <CircleHelp size={13} />
+                      Research context
+                    </button>
                   </div>
-                  <Board key={l.id} l={l} openScene={openScene} spokenCue={spokenCue} />
-                </>
-              )
-            )}
-          </div>
-        </section>
-      </main>
-      {active && voiceStatus && captions && (
-        <div className="captions" aria-live="polite">
-          <ClosedCaption size={15} />
-          {spokenCue?.text || caption || voiceStatus}
-        </div>
-      )}
-      <footer>
-        <span>
-          <i className="dot" />
-          Local workspace
-        </span>
-        <span>
-          <GitBranch size={12} />
-          {active
-            ? l.target.mode + (track ? " · " + track.title : "")
-            : "No active lesson"}
-        </span>
-        <span className="footVoice">
-          <AudioLines size={12} />
-          {hasVoice ? "Voice available" : "Text only"}
-          {active && voiceStatus && (
-            <>
-              <button
-                aria-label="Toggle captions"
-                aria-pressed={captions}
-                onClick={() => setCaptions(!captions)}
-              >
-                <ClosedCaption size={12} />
-              </button>
-              <button onClick={disconnect}>Mute / disconnect</button>
-            </>
+                </div>
+                <Board key={l.id} l={l} openScene={openScene} spokenCue={spokenCue} />
+              </div>
+              {!narrow && (
+                <div
+                  className={"presenter presence" + (minimised ? " min" : "")}
+                  data-state={teacherState}
+                >
+                  <button
+                    className="presenterFigure"
+                    onClick={() => setMinimised(!minimised)}
+                    title={minimised ? "Show the teacher" : "Minimise the teacher"}
+                    aria-label={
+                      minimised ? "Show the teacher" : "Minimise the teacher"
+                    }
+                  >
+                    <Teacher state={teacherState} level={level} />
+                  </button>
+                  {minimised ? (
+                    statusChip
+                  ) : (
+                    <div className="bubble">
+                      <div className="bubbleHead">
+                        {statusChip}
+                        <button onClick={() => setMinimised(true)}>
+                          <Minimize2 size={13} />
+                          Minimise
+                        </button>
+                      </div>
+                      {captioned ? (
+                        <div className="captions" aria-live="polite">
+                          {captionText}
+                        </div>
+                      ) : (
+                        <p className="bubbleText">{said}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </main>
+          {captioned && !presented && (
+            <div className="captions captionBar" aria-live="polite">
+              {captionText}
+            </div>
           )}
-        </span>
-      </footer>
+        </>
+      )}
       {err && (
         <div className="toast" role="alert">
           {err}

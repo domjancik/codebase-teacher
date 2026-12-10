@@ -1,0 +1,84 @@
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
+import { Avatar, type Mood } from "./Avatar";
+import type { TeacherScene, TeacherState } from "./teacher3d";
+import "./teacher.css";
+export type { TeacherState };
+
+export const stateLabel: Record<TeacherState, string> = {
+  standby: "Standby",
+  greeting: "Hello",
+  ready: "Ready",
+  attentive: "Reading along",
+  searching: "Looking through sources",
+  thinking: "Preparing the answer",
+  speaking: "Speaking",
+  listening: "Listening",
+  pointing: "On the board",
+  happy: "That matches the source",
+  concerned: "Check this against the source",
+  error: "The turn failed",
+};
+
+const fallbackMood: Partial<Record<TeacherState, Mood>> = {
+  standby: "standby",
+  searching: "reading",
+  thinking: "reading",
+  speaking: "speaking",
+  listening: "listening",
+};
+
+// The 3D scene loads on demand and lives outside React state: the component
+// only forwards the current state and a ref to the microphone level. Without
+// WebGL the flat SVG avatar takes its place.
+export const Teacher = memo(function Teacher({
+  state,
+  level,
+}: {
+  state: TeacherState;
+  level?: RefObject<number>;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null),
+    scene = useRef<TeacherScene | null>(null),
+    latest = useRef(state),
+    [flat, setFlat] = useState(false);
+  latest.current = state;
+  useEffect(() => {
+    let dead = false,
+      sizes: ResizeObserver | undefined;
+    void import("./teacher3d")
+      .then(({ TeacherScene }) => {
+        const el = canvas.current;
+        if (dead || !el) return;
+        const made = new TeacherScene(
+          el,
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        );
+        made.level = () => level?.current ?? 0;
+        made.setState(latest.current);
+        scene.current = made;
+        sizes = new ResizeObserver(() => made.resize());
+        sizes.observe(el);
+      })
+      .catch(() => {
+        if (!dead) setFlat(true);
+      });
+    return () => {
+      dead = true;
+      sizes?.disconnect();
+      scene.current?.dispose();
+      scene.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    scene.current?.setState(state);
+  }, [state]);
+  return (
+    <div className="teacherFigure" data-state={state} aria-hidden="true">
+      {flat ? (
+        <Avatar mood={fallbackMood[state] ?? "ready"} />
+      ) : (
+        <canvas ref={canvas} />
+      )}
+    </div>
+  );
+});

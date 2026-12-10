@@ -1,27 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
-  Check,
   ChevronDown,
-  Compass,
   FolderGit2,
-  GitBranch,
-  GitPullRequest,
-  Layers3,
   MessageCircle,
-  Route,
   Waypoints,
 } from "lucide-react";
 import { request } from "./api";
 import type {
   CatalogRepository,
+  LearningTrack,
   Lesson,
   Mode,
   Provider,
   TargetInput,
 } from "../shared/types";
 import { type Catalog, CUSTOM, defaultRepository, systems } from "./catalog";
+import { Teacher, type TeacherState } from "./Teacher";
 export const modes = [
   { name: "Explain", icon: BookOpen, detail: "Trace a real code path" },
   {
@@ -35,6 +31,17 @@ export const modes = [
     detail: "Compare intent and code",
   },
 ] as const;
+const said: Record<Mode, (guide: boolean) => string> = {
+  Explain: (guide) =>
+    guide
+      ? "I’ll walk you through the pinned guides. Stop me with a question any time."
+      : "I’ll trace it through the code and show the source for every step.",
+  "Teach-back": () =>
+    "You explain it first. Then I check your account against the source.",
+  "Align a feature": () =>
+    "Tell me what the feature should do and I’ll compare it with the code.",
+};
+type Revision = "head" | "pr" | "ref";
 // Fresh setup (no operator target) lands on demo-mono with a HEAD walkthrough.
 // An operator-configured checkout keeps its path, PR and refs; when the path
 // matches a catalog entry the picker shows that entry, otherwise "Custom".
@@ -45,15 +52,29 @@ function initialRepository(initial: TargetInput, catalog: Catalog) {
   );
   return match?.id ?? CUSTOM;
 }
+// The catalog may name a group per track. Without one, pinned guides lead as
+// the starting point and the rest are code paths.
+function grouped(repo: CatalogRepository) {
+  const groups = new Map<string, LearningTrack[]>();
+  for (const t of repo.tracks) {
+    const name =
+      (t as LearningTrack & { group?: string }).group ??
+      (t.source === "pinned-guides" ? "Start here" : "Code paths");
+    groups.set(name, [...(groups.get(name) ?? []), t]);
+  }
+  return [...groups.entries()];
+}
 export function Target({
   initial,
   catalog,
   provider,
+  onProvider,
   onStart,
 }: {
   initial: TargetInput;
   catalog: Catalog;
   provider: Provider;
+  onProvider: (p: Provider) => void;
   onStart: (l: Lesson) => void;
 }) {
   const fresh = !initial.checkoutPath;
@@ -65,27 +86,42 @@ export function Target({
       return catalog.repositories.find((r) => r.id === id)?.tracks[0]?.id ?? "";
     }),
     // A pull request lesson covers the whole diff unless the learner picks a
-    // track card; the backend narrows PR evidence to the track's paths.
+    // track; the backend narrows PR evidence to the track's paths.
     [trackChosen, setTrackChosen] = useState(false),
     [checkout, setCheckout] = useState(initial.checkoutPath ?? ""),
     [pr, setPR] = useState(String(initial.pr ?? "")),
     [base, setBase] = useState(initial.baseRef ?? ""),
     [head, setHead] = useState(initial.headRef ?? ""),
     [refs, setRefs] = useState(!!initial.headRef),
-    [type, setType] = useState(
-      fresh || (initial.headRef && !initial.pr && !initial.baseRef)
-        ? "subsystem"
-        : "pr",
+    [rev, setRev] = useState<Revision>(
+      fresh
+        ? "head"
+        : initial.headRef && !initial.pr && !initial.baseRef
+          ? "ref"
+          : "pr",
     ),
     [mode, setMode] = useState<Mode>("Explain"),
     [audience, setAudience] = useState("Developer"),
     [busy, setBusy] = useState(false),
+    [greeted, setGreeted] = useState(false),
     [error, setError] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setGreeted(true), 2800);
+    return () => clearTimeout(timer);
+  }, []);
   const repo: CatalogRepository | null =
       catalog.repositories.find((r) => r.id === repoId) ?? null,
-    grouped = systems(catalog),
-    effectiveTrackId = type === "pr" && !trackChosen ? "" : trackId,
-    track = repo?.tracks.find((t) => t.id === effectiveTrackId) ?? null;
+    effectiveTrackId = rev === "pr" && !trackChosen ? "" : trackId,
+    track = repo?.tracks.find((t) => t.id === effectiveTrackId) ?? null,
+    host: TeacherState = busy ? "searching" : greeted ? "ready" : "greeting",
+    revision =
+      rev === "pr"
+        ? pr
+          ? "Pull request " + pr
+          : "Pull request"
+        : rev === "ref"
+          ? head || "HEAD"
+          : "HEAD";
   function chooseRepository(id: string) {
     setRepoId(id);
     const next = catalog.repositories.find((r) => r.id === id);
@@ -99,28 +135,35 @@ export function Target({
   }
   return (
     <div className="setup">
-      <div className="intro">
-        <div className="eyeline">
-          <span /> LESSON SETUP
+      <aside className="host">
+        <div className="hostFigure">
+          <Teacher state={host} />
         </div>
-        <h1>
-          Choose your target<span>.</span>
-        </h1>
-        <p>
-          Pick a Sample system and a learning track, or point at any local
-          checkout. Each lesson stays anchored to one revision.
+        <p className="hostSays">What do you want to understand today?</p>
+        <p className="hostPlan">
+          <b>
+            {track
+              ? track.title
+              : repo
+                ? "The whole " + repo.name + " repository"
+                : "Your own checkout"}
+            .
+          </b>{" "}
+          {said[mode](track?.source === "pinned-guides")}
         </p>
-        <div className="blueprint" aria-hidden="true">
-          <div className="sheet back" />
-          <div className="sheet mid" />
-          <div className="sheet front">
-            <GitBranch />
-          </div>
-          <i />
-          <b />
-        </div>
-      </div>
+        <dl className="plan">
+          <dt>System</dt>
+          <dd>{repo ? repo.name : "Custom checkout"}</dd>
+          <dt>Track</dt>
+          <dd>{track ? track.title : "Whole repository"}</dd>
+          <dt>Revision</dt>
+          <dd>{revision}</dd>
+          <dt>Mode</dt>
+          <dd>{mode}</dd>
+        </dl>
+      </aside>
       <form
+        className="picker"
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
@@ -131,9 +174,14 @@ export function Target({
               await request("lessons", {
                 target: {
                   checkoutPath: repo ? repo.checkoutPath : checkout,
-                  pr: type === "pr" && pr ? pr : null,
-                  baseRef: type === "pr" && refs && base ? base : null,
-                  headRef: type === "subsystem" || refs ? head || "HEAD" : null,
+                  pr: rev === "pr" && pr ? pr : null,
+                  baseRef: rev === "pr" && refs && base ? base : null,
+                  headRef:
+                    rev === "head"
+                      ? "HEAD"
+                      : rev === "ref" || refs
+                        ? head || "HEAD"
+                        : null,
                 },
                 track:
                   repo && track
@@ -151,217 +199,234 @@ export function Target({
           }
         }}
       >
-        <section className="formSection">
-          <div className="sectionTitle">
-            <FolderGit2 />
-            <h2>Source</h2>
-          </div>
-          <label className="systemPick">
-            Sample system
-            <span className="selectWrap">
-              <select
-                aria-label="Repository"
-                value={repoId}
-                onChange={(e) => chooseRepository(e.target.value)}
-              >
-                {grouped.map(([system, repos]) => (
-                  <optgroup key={system} label={system}>
-                    {repos.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                        {r.tracks.length
-                          ? " · " +
-                            r.tracks.length +
-                            " track" +
-                            (r.tracks.length === 1 ? "" : "s")
-                          : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-                <optgroup label="Elsewhere">
-                  <option value={CUSTOM}>Custom checkout…</option>
-                </optgroup>
-              </select>
-              <ChevronDown size={15} />
-            </span>
-          </label>
-          {repo ? (
-            <p className="checkoutPath">
-              <FolderGit2 size={12} />
-              <code>{repo.checkoutPath}</code>
-            </p>
-          ) : (
-            <label>
-              Local checkout
-              <input
-                value={checkout}
-                required
-                onChange={(e) => setCheckout(e.target.value)}
-                placeholder="/path/to/your/repository"
-                spellCheck={false}
-              />
-            </label>
-          )}
-          <div className="targettabs" role="group" aria-label="Revision">
-            <button
-              type="button"
-              className={type === "subsystem" ? "active" : ""}
-              aria-pressed={type === "subsystem"}
-              onClick={() => setType("subsystem")}
-            >
-              <GitBranch size={14} />
-              Walkthrough
-            </button>
-            <button
-              type="button"
-              className={type === "pr" ? "active" : ""}
-              aria-pressed={type === "pr"}
-              onClick={() => setType("pr")}
-            >
-              <GitPullRequest size={14} />
-              Pull request
-            </button>
-          </div>
-          {type === "pr" ? (
-            <>
-              <label>
-                Pull request
-                <input
-                  placeholder="PR URL or number"
-                  required={!refs}
-                  value={pr}
-                  onChange={(e) => setPR(e.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                className="disclose"
-                onClick={() => setRefs(!refs)}
-                aria-expanded={refs}
-              >
-                <ChevronDown size={14} />
-                Explicit Git refs
-              </button>
-              {refs && (
-                <div className="fields">
-                  <label>
-                    Base ref
-                    <input
-                      required
-                      value={base}
-                      onChange={(e) => setBase(e.target.value)}
-                      placeholder="main"
-                    />
-                  </label>
-                  <label>
-                    Head ref
-                    <input
-                      required
-                      value={head}
-                      onChange={(e) => setHead(e.target.value)}
-                      placeholder="feature branch or SHA"
-                    />
-                  </label>
-                </div>
-              )}
-            </>
-          ) : (
-            <label>
-              Head ref
-              <input
-                value={head}
-                placeholder="HEAD"
-                onChange={(e) => setHead(e.target.value)}
-              />
-              <small className="hint">
-                Leave empty to walk the checkout’s current HEAD.
-              </small>
-            </label>
-          )}
-        </section>
-        {repo && repo.tracks.length > 0 && (
-          <section className="formSection">
-            <div className="sectionTitle">
-              <Route />
-              <h2>Learning track</h2>
-              <small className="sectionNote">
-                {repo.name} · {repo.tracks.length} tracks
-              </small>
-            </div>
-            {type === "pr" && (
-              <p className="hint trackHint">
-                A pull request lesson covers the whole diff. Pick a track to
-                narrow it to that track’s paths.
-              </p>
-            )}
-            <div className="tracks" role="group" aria-label="Learning track">
-              {repo.tracks.map((t) => (
-                <button
-                  type="button"
-                  key={t.id}
-                  className={effectiveTrackId === t.id ? "active" : ""}
-                  aria-pressed={effectiveTrackId === t.id}
-                  onClick={() => chooseTrack(t.id)}
+        <div className="pickerScroll">
+          <h1>
+            Choose your target<span>.</span>
+          </h1>
+          <div className="pickRow">
+            <section className="step">
+              <h2>
+                System <span>where the code lives</span>
+              </h2>
+              <span className="selectWrap">
+                <select
+                  aria-label="Repository"
+                  value={repoId}
+                  onChange={(e) => chooseRepository(e.target.value)}
                 >
-                  <strong>{t.title}</strong>
-                  <small>{t.description}</small>
-                  <span className="paths">
-                    <Layers3 size={11} />
-                    {t.paths.length} path{t.paths.length === 1 ? "" : "s"}
-                  </span>
-                  {effectiveTrackId === t.id && (
-                    <Check className="tick" size={12} />
-                  )}
-                </button>
-              ))}
-              <button
-                type="button"
-                className={"whole " + (effectiveTrackId === "" ? "active" : "")}
-                aria-pressed={effectiveTrackId === ""}
-                onClick={() => chooseTrack("")}
-              >
-                <strong>Whole repository</strong>
-                <small>No path scope. Ask about any file.</small>
-                {effectiveTrackId === "" && <Check className="tick" size={12} />}
-              </button>
-            </div>
-            {track && (
-              <ul className="trackPaths" aria-label="Track paths">
-                {track.paths.map((p) => (
-                  <li key={p}>
-                    <code>{p}</code>
-                  </li>
+                  {systems(catalog).map(([system, repos]) => (
+                    <optgroup key={system} label={system}>
+                      {repos.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                          {r.tracks.length
+                            ? " · " +
+                              r.tracks.length +
+                              " track" +
+                              (r.tracks.length === 1 ? "" : "s")
+                            : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  <optgroup label="Elsewhere">
+                    <option value={CUSTOM}>Custom checkout…</option>
+                  </optgroup>
+                </select>
+                <ChevronDown size={16} />
+              </span>
+              {repo ? (
+                <p className="checkoutPath">
+                  <FolderGit2 size={13} />
+                  <code>{repo.checkoutPath}</code>
+                </p>
+              ) : (
+                <label>
+                  Local checkout
+                  <input
+                    value={checkout}
+                    required
+                    onChange={(e) => setCheckout(e.target.value)}
+                    placeholder="/path/to/your/repository"
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+            </section>
+            <section className="step">
+              <h2>
+                Revision <span>what the lesson is pinned to</span>
+              </h2>
+              <div className="seg" role="group" aria-label="Revision">
+                {(
+                  [
+                    ["head", "Current HEAD"],
+                    ["pr", "Pull request"],
+                    ["ref", "Other ref"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className={rev === id ? "on" : ""}
+                    aria-pressed={rev === id}
+                    onClick={() => setRev(id)}
+                  >
+                    {label}
+                  </button>
                 ))}
-              </ul>
-            )}
-          </section>
-        )}
-        <section className="formSection">
-          <div className="sectionTitle">
-            <Compass />
-            <h2>Teaching mode</h2>
+              </div>
+              {rev === "pr" && (
+                <>
+                  <label>
+                    Pull request
+                    <input
+                      placeholder="PR URL or number"
+                      required={!refs}
+                      value={pr}
+                      onChange={(e) => setPR(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="disclose"
+                    onClick={() => setRefs(!refs)}
+                    aria-expanded={refs}
+                  >
+                    <ChevronDown size={14} />
+                    Explicit Git refs
+                  </button>
+                  {refs && (
+                    <div className="fields">
+                      <label>
+                        Base ref
+                        <input
+                          required
+                          value={base}
+                          onChange={(e) => setBase(e.target.value)}
+                          placeholder="main"
+                        />
+                      </label>
+                      <label>
+                        Head ref
+                        <input
+                          required
+                          value={head}
+                          onChange={(e) => setHead(e.target.value)}
+                          placeholder="feature branch or SHA"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </>
+              )}
+              {rev === "ref" && (
+                <label>
+                  Head ref
+                  <input
+                    value={head}
+                    placeholder="Branch, tag or SHA"
+                    onChange={(e) => setHead(e.target.value)}
+                  />
+                </label>
+              )}
+              {rev === "head" && (
+                <p className="hint">
+                  Pins the commit the checkout is on right now.
+                </p>
+              )}
+            </section>
           </div>
+          {repo && repo.tracks.length > 0 && (
+            <section className="step">
+              <h2>
+                Track <span>what the lesson focuses on</span>
+              </h2>
+              {rev === "pr" && (
+                <p className="hint">
+                  A pull request lesson covers the whole diff. Pick a track to
+                  narrow it to that track’s paths.
+                </p>
+              )}
+              <div className="groups" role="group" aria-label="Learning track">
+                {grouped(repo).map(([name, tracks], i) => (
+                  <div className={"group" + (i ? "" : " first")} key={name}>
+                    <h3>{name}</h3>
+                    <div className="groupRows">
+                      {tracks.map((t) => (
+                        <button
+                          type="button"
+                          key={t.id}
+                          className={
+                            "trk" + (effectiveTrackId === t.id ? " on" : "")
+                          }
+                          aria-pressed={effectiveTrackId === t.id}
+                          onClick={() => chooseTrack(t.id)}
+                        >
+                          {t.title}
+                          <small>
+                            {t.source === "pinned-guides" ? "guide" : "code"} ·{" "}
+                            {t.paths.length}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <div className="group">
+                  <h3>No scope</h3>
+                  <div className="groupRows">
+                    <button
+                      type="button"
+                      className={"trk" + (effectiveTrackId === "" ? " on" : "")}
+                      aria-pressed={effectiveTrackId === ""}
+                      onClick={() => chooseTrack("")}
+                    >
+                      Whole repository
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="about">
+                {track ? (
+                  <>
+                    <p>{track.description}</p>
+                    <ul aria-label="Track paths">
+                      {track.paths.map((p) => (
+                        <li key={p}>{p}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p>No path scope. Ask about any file in {repo.name}.</p>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <div className="go">
           <div className="modes" role="group" aria-label="Teaching mode">
             {modes.map((m) => (
               <button
                 type="button"
                 key={m.name}
-                className={mode === m.name ? "active" : ""}
+                className={mode === m.name ? "on" : ""}
                 aria-pressed={mode === m.name}
                 onClick={() => setMode(m.name)}
               >
-                <m.icon size={19} />
+                <m.icon size={16} />
                 <strong>{m.name}</strong>
                 <small>{m.detail}</small>
-                {mode === m.name && <Check className="tick" size={12} />}
               </button>
             ))}
           </div>
-        </section>
-        <div className="formFoot">
-          <label className="audience">
-            Audience{" "}
+          <label className="pick">
+            Audience
             <select
               value={audience}
               onChange={(e) => setAudience(e.target.value)}
@@ -371,16 +436,21 @@ export function Target({
               <option>Feature owner</option>
             </select>
           </label>
+          <label className="pick">
+            Runner
+            <select
+              value={provider}
+              onChange={(e) => onProvider(e.target.value as Provider)}
+            >
+              <option value="codex">Codex CLI</option>
+              <option value="claude">Claude Code</option>
+            </select>
+          </label>
           <button className="primary" disabled={busy}>
             {busy ? "Pinning sources…" : "Start lesson"}
             <ArrowRight size={16} />
           </button>
         </div>
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
       </form>
     </div>
   );
