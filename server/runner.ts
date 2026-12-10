@@ -59,7 +59,10 @@ const diagramOutput = output.extend({
     from: z.number().int(), to: z.number().int(), label: z.string().min(1),
   }).strict()),
 });
+const coachingMove = z.enum(["invite continuation", "clarify", "correct", "give requested help", "check transfer"]);
+const coachingOutput = output.extend({ coachingMove });
 export type Output = Omit<z.infer<typeof output>, "claims" | "edges"> & {
+  coachingMove?: z.infer<typeof coachingMove>;
   claims: (z.infer<typeof claimSchema> & { node?: string })[];
   edges: { from: number; to: number; label?: string }[];
 };
@@ -141,7 +144,7 @@ export type RunEvent =
   | { type: "failed"; reason: string };
 export interface TeachingRunner {
   run(
-    request: { prompt: string; diagram?: boolean },
+    request: { prompt: string; diagram?: boolean; coaching?: boolean },
     signal: AbortSignal,
   ): AsyncGenerator<RunEvent>;
 }
@@ -150,10 +153,10 @@ export function runner(
   bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
 ): TeachingRunner {
   return {
-    async *run({ prompt, diagram }, signal) {
+    async *run({ prompt, diagram, coaching }, signal) {
       yield { type: "started" };
       try {
-        const resultSchema = diagram ? diagramOutput : output;
+        const resultSchema = diagram ? diagramOutput : coaching ? coachingOutput : output;
         const schema = jsonSchema(resultSchema);
         const args =
           p === "codex"

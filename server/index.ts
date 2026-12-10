@@ -170,8 +170,9 @@ router.post("/view", (req, res) => {
   save(l);
   res.json({ ok: true });
 });
-router.post("/cancel", (_req, res) => {
-  cancel(res.locals.id);
+router.post("/cancel", (req, res) => {
+  const { turnId } = z.object({ turnId: z.string().uuid().optional() }).parse(req.body ?? {});
+  if (!turnId || load(res.locals.id).active === turnId) cancel(res.locals.id);
   res.json({ ok: true });
 });
 router.post("/provider", (req, res) =>

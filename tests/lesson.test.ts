@@ -677,3 +677,32 @@ test("a runner that stops before delivering a reply leaves a retryable turn", as
   assert.equal(saved.state, "error");
   assert.match(saved.messages.at(-1)!.text, /Retry this turn/);
 });
+
+test("partial teach-back credits the learner and leaves the reference path private", async () => {
+  const x = await newLesson(f.input, "Teach-back", "codex", "Dev");
+  const original = {goal:"Trace this change",steps:[expected],owners:[],invariants:[],unknowns:[]};
+  x.model = original;
+  save(x);
+  const done = waitEvent(x.id, "completed");
+  startTurn(x.id, "The handler puts the job on a queue.", "answer", {
+    async *run({coaching}) {
+      assert.equal(coaching, true);
+      yield { type:"completed", value:{
+        ...out, coachingMove:"invite continuation", claims:[expected],
+        assessments:[
+          {status:"supported", feedback:"Yes, it enqueues the job.", quote:"", evidence:[ref.id]},
+          {status:"incomplete", feedback:"The worker then writes it.", quote:"", evidence:[workerRef.id]},
+        ],
+        question:"What happens next?",
+      }};
+    },
+  });
+  await done;
+  const saved=load(x.id);
+  assert.equal(saved.messages.at(-1)?.text, "Yes, it enqueues the job.\n\nWhat happens next?");
+  assert.deepEqual(saved.messages.at(-1)?.evidence,[ref.id]);
+  assert.equal(saved.board.length,0);
+  assert.equal(saved.card.recap,x.card.recap);
+  assert.deepEqual(saved.model,original);
+  assert.equal(saved.state,"listening");
+});

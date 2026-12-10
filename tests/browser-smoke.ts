@@ -1,6 +1,6 @@
 // Operator-invoked live smoke. Uses a disposable checkout and a synthetic microphone.
 import { chromium } from "@playwright/test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -39,9 +39,7 @@ try {
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",
       "--autoplay-policy=no-user-gesture-required",
-      ...(process.env.MIC_WAV
-        ? ["--use-file-for-fake-audio-capture=" + process.env.MIC_WAV]
-        : []),
+
     ],
   });
   const ctx = await browser.newContext({
@@ -76,6 +74,25 @@ try {
       return play.call(this);
     };
   });
+  if (process.env.MIC_WAV) {
+    // Feed the recording into a real outgoing WebRTC track while the teacher is speaking.
+    await p.addInitScript((wav) => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext();
+        const destination = ctx.createMediaStreamDestination();
+        const bytes = Uint8Array.from(atob(wav), c => c.charCodeAt(0));
+        const buffer = await ctx.decodeAudioData(bytes.buffer);
+        window.addEventListener("test-utterance", () => {
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(destination);
+          source.start();
+        });
+        await ctx.resume();
+        return destination.stream;
+      };
+    }, readFileSync(process.env.MIC_WAV).toString("base64"));
+  }
   await p.goto(url);
   await p.getByRole("heading", { name: "Choose your target." }).waitFor();
   // The picker defaults to the catalog (demo-mono); the smoke uses a disposable
@@ -101,41 +118,33 @@ try {
   console.log("WebRTC and proactive clip playback verified");
 
   if (process.env.MIC_WAV) {
-    await p.getByLabel("Hands-free").check();
-    await p.waitForFunction(
-      () =>
-        (
-          (document.querySelector(".composer textarea") as HTMLTextAreaElement)
-            ?.value || ""
-        ).trim().length > 10,
-      {},
-      { timeout: 35000 },
-    );
-    await p.waitForFunction(
-      () => document.documentElement.dataset.playerPaused === "true",
-    );
-    if (process.env.EXPECT_DELEGATION === "1") {
-      await p.waitForFunction(
-        () => document.documentElement.dataset.clientDelegation === "received",
-        {},
-        { timeout: 35000 },
-      );
-      console.log("Provider client-delegation event verified");
+    if (!(await p.getByLabel("Hands-free").isChecked()))
+      throw Error("Voice did not start in hands-free mode.");
+    for (let i = 1; i <= 2; i++) {
+      await p.evaluate(() => {
+        delete document.documentElement.dataset.playerPaused;
+        window.dispatchEvent(new Event("test-utterance"));
+      });
+      await p.waitForFunction(() => document.documentElement.dataset.playerPaused === "true");
+      await p.waitForFunction(n => document.querySelectorAll(".message.learner").length === n,
+        i, { timeout: 45000 });
+      await p.waitForFunction(n => document.querySelectorAll(".message.teacher").length === n + 1,
+        i, { timeout: 175000 });
+      await p.getByText("Speaking", {exact:true}).first().waitFor({ timeout: 45000 });
     }
-    if (await p.locator(".message.learner").count())
-      throw Error("A partial transcript was submitted.");
-    await p.getByLabel("Hands-free").uncheck();
-    console.log("Synthetic microphone transcript and interruption verified");
+    if (process.env.EXPECT_DELEGATION === "1")
+      await p.waitForFunction(() => document.documentElement.dataset.clientDelegation === "received");
+    console.log("Two automatically submitted spoken turns, interrupted playback and two spoken replies verified");
   }
-  if (!process.env.EXPECT_DELEGATION)
-    await p.getByTitle("Disconnect microphone").click();
+  await p.getByTitle("Disconnect microphone").click();
+  const priorTeachers = await p.locator(".message.teacher").count();
   await p
     .getByLabel("Message to teacher")
     .fill("The handler waits until the worker writes the record.");
   await p.getByLabel("Message to teacher").press("Enter");
   await p.waitForFunction(
-    () => document.querySelectorAll(".message.teacher").length >= 2,
-    {},
+    (n) => document.querySelectorAll(".message.teacher").length > n,
+    priorTeachers,
     { timeout: 170000 },
   );
   const state = await p.evaluate(

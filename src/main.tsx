@@ -77,7 +77,7 @@ function App() {
     [err, setErr] = useState(""),
     [draft, setDraft] = useState(""),
     [voiceStatus, setVS] = useState(""),
-    [hands, setHands] = useState(false),
+    [hands, setHands] = useState(true),
     [revises, setRevises] = useState(""),
     [caption, setCaption] = useState(""),
     [captions, setCaptions] = useState(true),
@@ -98,7 +98,7 @@ function App() {
     voice.current?.close();
     voice.current = null;
     setVS("");
-    setHands(false);
+    setHands(true);
     setLevel(0);
   }
   function enter(next: Lesson) {
@@ -186,7 +186,7 @@ function App() {
         setPanel(null);
         if (voice.current) voice.current.stopSpeech();
       }
-      if (e.code === "Space" && e.altKey && voice.current && !e.repeat) {
+      if (e.code === "Space" && e.altKey && !hands && voice.current && !e.repeat) {
         e.preventDefault();
         voice.current.listen(e.type === "keydown");
       }
@@ -197,7 +197,7 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
     };
-  }, []);
+  }, [hands]);
   const path = (suffix: string) => "lessons/" + l?.id + "/" + suffix;
   async function act(fn: () => Promise<unknown>) {
     setErr("");
@@ -252,15 +252,24 @@ function App() {
     setVS("Connecting…");
     const session = new LessonVoice(
       l.id,
-      (s) => {
-        setDraft((d) => d + s);
-        setCaption((c) => c + s);
+      (text) => {
+        if (voice.current === session) setCaption(text);
       },
-      setVS,
+      (text) => {
+        if (voice.current !== session || current.current?.id !== l.id) return;
+        setCaption("");
+        void request("lessons/" + l.id + "/turn", { action: "answer", text })
+          .catch((error) => {
+            if (current.current?.id !== l.id) return;
+            setErr(error.message);
+            setDraft((d) => d ? d + "\n" + text : text);
+          });
+      },
+      (status) => { if (voice.current === session) setVS(status); },
       () => {
         const a = current.current;
-        if (a?.active)
-          void request("lessons/" + a.id + "/cancel", {}).catch(() => {});
+        if (voice.current === session && a?.id === l.id && a.active)
+          void request("lessons/" + a.id + "/cancel", { turnId: a.active }).catch(() => {});
       },
       (v) => setLevel(Math.min(1, v * 5)),
     );
@@ -273,7 +282,7 @@ function App() {
         await session.speak(m.id);
       }
     } catch (e) {
-      disconnect();
+      if (voice.current === session) disconnect();
       throw e;
     }
   }
@@ -514,7 +523,7 @@ function App() {
                 >
                   {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
                 </button>
-                {voiceStatus && (
+                {voiceStatus && !hands && (
                   <button
                     onPointerDown={(e) => {
                       e.currentTarget.setPointerCapture(e.pointerId);

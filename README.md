@@ -28,7 +28,7 @@ Git reads come from commit objects. PR diffs start at the merge base. A deleted 
 
 ## Work through a lesson
 
-**Explain** opens with the source board and builds a sourced explanation. **Teach-back** opens with one question and conceals the reference board. **Align a feature** collects the intended change and compares it with the implementation. Paste a ticket or ADR URL to request organizational evidence. The teacher leaves disagreement open when it cannot verify the account.
+**Explain** opens with the source board and builds a sourced explanation. **Teach-back** opens with one question and conceals the reference board. When you give a correct partial answer, the teacher acknowledges what you covered and asks for the next step. **Align a feature** collects the intended change and compares it with the implementation. Paste a ticket or ADR URL to request organizational evidence. The teacher leaves disagreement open when it cannot verify the account.
 
 Use the runner selector between turns or during research. A switch cancels the old turn. The application retains the transcript, revision and committed board. An invalid reply offers **Retry turn**. The teacher checks source IDs, revision and freshness before accepting a reply. A conflicting assessment also needs a matching quotation in pinned code, a test, or a diff.
 
@@ -50,9 +50,9 @@ Setup instructions are available in the [Unblocked MCP guide](https://docs.getun
 
 Set `OPENAI_API_KEY` in the server environment or the repository’s `.env`, then restart the server. The app sends browser microphone audio to GPT-Live over WebRTC. The local server negotiates the connection and attaches a control WebSocket. The long-lived key stays on the server and is removed from the environments of Git, CLI and MCP subprocesses.
 
-Connect the mic during a lesson. Hold **Hold to talk** or **Alt+Space**, or enable **Hands-free**. Transcript fragments accumulate in the composer. Review the complete answer and press **Send** to submit it. **Revise answer** lets you correct the latest submitted transcript and reassess it. The previous response is marked superseded. Captions and mute controls remain reachable on mobile.
+Connect the mic once during a lesson. Hands-free listening starts immediately. Speak over the teacher to interrupt playback. The app groups GPT-Live transcript fragments using microphone activity, a pause and any client-delegation signal. When you finish, it submits one answer and reads the teacher’s accepted reply. Live captions show what the mic hears. You can type separately or use **Revise answer** to correct a submitted transcript. Turn off **Hands-free** for push-to-talk with the button or **Alt+Space**. Disconnect to stop microphone capture.
 
-GPT-Live client delegation uses the application’s teaching backend. The server acknowledges a delegation while the learner completes their answer. The browser plays a separately rendered OpenAI speech clip for the accepted teacher message after the board commit. This gives the opening question and subsequent replies the wording approved by the teacher. Barge-in, a provider change, cancellation, or changing targets invalidates queued playback. The app retains approved teacher clips for replay. It does not record microphone audio. CLI inference, Unblocked reads, GPT-Live and speech rendering use external services.
+GPT-Live receives microphone audio over WebRTC. Repository facts, assessments and board updates come from the selected teaching backend. After the board commits, the browser plays an OpenAI speech clip of the approved wording while the mic remains open. The app retains approved teacher clips for replay. Microphone audio is not recorded locally.
 
 The transport and playback choices follow the [GPT-Live delegation guide](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client) and [server control guide](https://developers.openai.com/api/docs/guides/voice-server-controls).
 
@@ -81,7 +81,7 @@ npm run test:calibrate
 npm run smoke:browser
 ```
 
-`smoke` checks cancellation and structured replies on both real CLIs. `test:calibrate` prints twelve real replies and the expected assessment for manual review. `CALIBRATION_CASE=11` runs only the missing-ticket case. The browser smoke uses installed Google Chrome, the OpenAI voice key, and Codex. Set `MIC_WAV` to an absolute path to a synthetic spoken WAV for the caption and interruption checks. Set `EXPECT_DELEGATION=1` with a recording that asks the teacher to look up a source to also require a provider client-delegation event. Chrome supplies the simulated microphone. No physical microphone is needed.
+`smoke` checks cancellation and structured replies on both real CLIs. `test:calibrate` prints twelve real replies and the expected assessment for manual review. `CALIBRATION_CASE=11` runs only the missing-ticket case. The browser smoke uses installed Google Chrome, the OpenAI voice key, and Codex. Set `MIC_WAV` to an absolute path to a synthetic spoken WAV to test two automatic submissions and interruptions during teacher playback. Set `EXPECT_DELEGATION=1` with a recording that asks the teacher to look up a source to also require a provider client-delegation event. Chrome supplies the simulated microphone. No physical microphone is needed.
 
 During implementation, both CLIs returned structured replies and cancelled successfully. The synthetic browser run negotiated WebRTC and the server control connection, played the proactive question, received a client-delegation event and speech captions, interrupted playback, switched to a typed answer, received a sourced correction, and restored the recap after reload. The twelve live calibration turns covered both providers. In the missing-ticket case, a follow-up run requested the ticket link and classified its intent as unverifiable.
 

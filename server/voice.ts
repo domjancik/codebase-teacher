@@ -37,7 +37,7 @@ export async function connect(l: Lesson, sdp: string, token: string) {
         wake_policy: { type: "speech" },
         idle_timeout_s: 15,
         instructions:
-          "Listen and transcribe. Delegate teaching to the application. The learner confirms their complete answer in the composer. The application plays approved speech.",
+          "Listen and transcribe. Delegate teaching to the application. Request client delegation when the learner finishes their thought. Allow pauses while they think. The application plays approved speech.",
       },
       transport: { type: "webrtc", sdp },
     }),

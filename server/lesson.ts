@@ -264,6 +264,28 @@ function supportedExplanation(l: Lesson, draft: Output): Output | null {
     ])],
   };
 }
+function continuationReply(draft: Output): Output {
+  const credited = draft.assessments.find((a) => a.status === "supported") ?? draft.assessments[0];
+  let feedback = credited?.feedback.trim() ?? "";
+  if (!feedback || feedback.split(/\s+/).length > 25) {
+    feedback = credited?.status === "supported"
+      ? "Yes, that part matches the source."
+      : "Let’s take that one step further.";
+  }
+  const question = draft.question.trim();
+  const oneShortQuestion = question.endsWith("?") &&
+    question.indexOf("?") === question.length - 1 && question.split(/\s+/).length <= 24;
+  return {
+    ...draft,
+    assessments: credited ? [{ ...credited, feedback }] : [],
+    question: oneShortQuestion ? question : "What happens next?",
+    claims: [],
+    edges: [],
+    scenarios: [],
+    next: "listening",
+  };
+}
+
 export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
   if (secret(JSON.stringify(out)))
     throw Error("Reply contains sensitive text.");
@@ -407,6 +429,7 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     assessments: out.assessments,
     board,
     next:
+      out.coachingMove !== "invite continuation" &&
       out.next === "listening" &&
       assess &&
       out.question &&
@@ -578,10 +601,12 @@ export function startTurn(
             : "answer"
           : action;
       if (privatePass) requested = "explain";
+      const coaching = l.target.mode === "Teach-back" && requested === "answer" && !diagram;
       const payload = {
         task: privatePass ? "Build the private reference model." : requested,
         mode: l.target.mode,
         audience: l.target.audience,
+        ...(coaching && { coaching: "For a correct partial explanation choose invite continuation. Acknowledge only what the learner actually said in one short assessment, leave claims empty, and ask one short, non-leading question about the immediate next step. A hesitation or omission does not indicate a misconception. Use check transfer after they finish the causal path; correct only a specific contradiction, and give requested help when they ask for it. Use clarify for ambiguous speech." }),
         repo: l.target.repo,
         learningTrack: l.target.track,
         ...(l.target.track && {
@@ -648,6 +673,7 @@ export function startTurn(
       );
       const prior = cacheable ? cachedBytes(cacheKey) : null;
       let accepted: TeacherTurn;
+      let invitingContinuation = false;
       let request = prompt;
       for (;;) {
         if (prior && request === prompt)
@@ -655,7 +681,7 @@ export function startTurn(
         else {
           out = undefined;
           for await (const event of (adapter ?? runner(l.provider)).run(
-            { prompt: request, diagram },
+            { prompt: request, diagram, coaching },
             controller.signal,
           )) {
             if (!valid()) return;
@@ -668,6 +694,11 @@ export function startTurn(
         await authorize(l, l.evidence.some((e) => e.kind === "context"));
         if (!valid()) return;
         try {
+          invitingContinuation = coaching && out.coachingMove === "invite continuation" &&
+            out.assessments.every((a) => a.status === "supported" || a.status === "incomplete");
+          if (invitingContinuation) {
+            out = continuationReply(out);
+          }
           accepted = validate(l, out, requested);
           if (diagram && accepted.board?.type !== "graph")
             throw Error("The teacher could not build a diagram from the cited sources. Retry this turn.");
@@ -708,7 +739,7 @@ export function startTurn(
       current.context = l.context;
       current.evidence = l.evidence;
       if (cacheable) current.metrics[prior ? "hits" : "misses"]++;
-      current.model = {
+      if (!invitingContinuation) current.model = {
         goal: out.goal,
         steps: out.claims,
         owners: out.owners,

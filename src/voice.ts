@@ -1,18 +1,23 @@
 import { request } from "./api";
+import { VoiceTurn } from "./voice-turn";
 export class LessonVoice {
   private token = crypto.randomUUID();
   private pc = new RTCPeerConnection();
   private stream?: MediaStream;
   private ctx?: AudioContext;
-  private frame = 0;
   private audio = new Audio();
   private generation = 0;
   private objectUrl = "";
   private closed = false;
   private speaking = false;
+  private listening = true;
+  private turn = new VoiceTurn();
+  private timer?: ReturnType<typeof setInterval>;
+  private get idleState() { return this.listening ? "Listening" : "Mic ready"; }
   constructor(
     private id: string,
     private transcript: (text: string) => void,
+    private submit: (text: string) => void,
     private state: (s: string) => void,
     private interrupt: () => void,
     private meter: (v: number) => void,
@@ -26,23 +31,30 @@ export class LessonVoice {
       return;
     }
     for (const t of this.stream.getTracks()) {
-      t.enabled = false;
+      t.enabled = this.listening;
       this.pc.addTrack(t, this.stream);
     }
     const channel = this.pc.createDataChannel("oai-events");
     channel.onmessage = ({ data }) => {
       try {
         const e = JSON.parse(data);
-        if (
-          e.type === "session.input_transcript.delta" &&
-          typeof e.delta === "string"
-        )
-          this.transcript(e.delta);
+        if (this.closed) return;
+        if (e.type === "session.input_transcript.delta" && typeof e.delta === "string") {
+          const first = !this.turn.pending;
+          const text = this.turn.append(e, performance.now());
+          if (text !== undefined) {
+            this.stopSpeech();
+            if (first) this.interrupt();
+            this.transcript(text);
+          }
+        }
+        if (e.type === "session.delegation.created" && e.delegation?.target === "client")
+          this.turn.delegation(e.offset_ms);
         if (e.type === "error") this.state("Voice error · use text");
       } catch {}
     };
     this.pc.onconnectionstatechange = () => {
-      if (this.pc.connectionState === "failed") {
+      if (!this.closed && this.pc.connectionState === "failed") {
         this.state("Disconnected · use text");
         this.close();
       }
@@ -52,7 +64,7 @@ export class LessonVoice {
     this.ctx.createMediaStreamSource(this.stream).connect(analyser);
     const samples = new Uint8Array(512);
     analyser.fftSize = 512;
-    let loud = false;
+    let loudFrames = 0;
     const update = () => {
       analyser.getByteTimeDomainData(samples);
       const rms = Math.sqrt(
@@ -60,14 +72,11 @@ export class LessonVoice {
           samples.length,
       );
       this.meter(rms);
-      if (rms > 0.055 && !loud) {
-        this.stopSpeech();
-        this.interrupt();
-      }
-      loud = rms > 0.035;
-      this.frame = requestAnimationFrame(update);
+      if (this.listening && rms > 0.035) {
+        this.turn.activity(performance.now());
+        if (++loudFrames === 3) this.stopSpeech();
+      } else loudFrames = 0;
     };
-    update();
     await this.pc.setLocalDescription(await this.pc.createOffer());
     if (this.pc.iceGatheringState !== "complete")
       await new Promise<void>((resolve) => {
@@ -93,15 +102,18 @@ export class LessonVoice {
       return;
     }
     await this.pc.setRemoteDescription({ type: "answer", sdp: result.sdp });
-    this.state("Mic ready");
+    if (this.closed) return;
+    this.state(this.idleState);
+    this.timer = setInterval(() => {
+      update();
+      const text = this.turn.finish(performance.now());
+      if (!this.closed && text) this.submit(text);
+    }, 50);
   }
   listen(on: boolean) {
-    if (on) {
-      this.stopSpeech();
-      this.interrupt();
-    }
+    this.listening = on;
     this.stream?.getAudioTracks().forEach((t) => (t.enabled = on));
-    this.state(on ? "Listening" : "Mic ready");
+    if (!this.speaking) this.state(this.idleState);
   }
   stopSpeech() {
     this.generation++;
@@ -109,10 +121,11 @@ export class LessonVoice {
     this.audio.removeAttribute("src");
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
     this.objectUrl = "";
-    if (this.speaking) this.state("Mic ready");
+    if (this.speaking) this.state(this.idleState);
     this.speaking = false;
   }
   async speak(messageId: string) {
+    if (this.closed || this.turn.pending) return;
     this.stopSpeech();
     const generation = this.generation;
     const r = await fetch("/api/lessons/" + this.id + "/speech", {
@@ -130,21 +143,23 @@ export class LessonVoice {
     this.objectUrl = URL.createObjectURL(blob);
     this.audio.src = this.objectUrl;
     this.audio.onended = () => {
+      if (generation !== this.generation || this.closed) return;
       this.speaking = false;
-      this.state("Mic ready");
+      this.state(this.idleState);
     };
     try {
       await this.audio.play();
+      if (generation !== this.generation || this.closed) return;
       this.speaking = true;
       this.state("Speaking");
     } catch {
-      this.state("Playback paused");
+      if (generation === this.generation && !this.closed) this.state("Playback paused");
     }
   }
   close() {
     this.closed = true;
+    clearInterval(this.timer);
     this.stopSpeech();
-    cancelAnimationFrame(this.frame);
     this.stream?.getTracks().forEach((t) => t.stop());
     if (this.ctx) void this.ctx.close();
     this.pc.close();
