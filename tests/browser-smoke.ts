@@ -78,7 +78,11 @@ try {
   });
   await p.goto(url);
   await p.getByRole("heading", { name: "Choose your target." }).waitFor();
+  // The picker defaults to the catalog (demo-mono); the smoke uses a disposable
+  // custom checkout with explicit refs instead.
+  await p.getByLabel("Repository").selectOption("__custom__");
   await p.getByLabel("Local checkout").fill(f.dir);
+  await p.getByRole("button", { name: "Pull request" }).click();
   await p.getByRole("button", { name: "Explicit Git refs" }).click();
   await p.getByLabel("Base ref").fill(f.base);
   await p.getByLabel("Head ref").fill("HEAD");

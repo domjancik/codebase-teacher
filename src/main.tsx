@@ -19,6 +19,7 @@ import {
   PanelRight,
   Plus,
   RefreshCw,
+  Route,
   Square,
   Terminal,
   X,
@@ -27,6 +28,8 @@ import type { Lesson, TargetInput, Provider } from "../shared/types";
 import { request } from "./api";
 import { Target } from "./Target";
 import { Board } from "./Board";
+import { Avatar, type Mood } from "./Avatar";
+import { type Catalog, loadCatalog } from "./catalog";
 import { LessonVoice } from "./voice";
 import "./style.css";
 type Panel = "history" | "diagnostics" | "recap" | null;
@@ -36,19 +39,30 @@ const empty: TargetInput = {
   baseRef: null,
   headRef: null,
 };
-function Avatar({ busy = false }: { busy?: boolean }) {
-  return (
-    <span className={"avatar " + (busy ? "busy" : "")} aria-hidden="true">
-      <i />
-      <b />
-      <em />
-    </span>
-  );
+const moodLabel: Record<Mood, string> = {
+  standby: "Standby",
+  ready: "Ready",
+  reading: "Reading sources",
+  speaking: "Speaking",
+  listening: "Listening",
+};
+function useNarrow() {
+  const query = "(max-width: 800px)";
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query),
+      on = () => setNarrow(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return narrow;
 }
 function App() {
+  const narrow = useNarrow();
   const [ready, setReady] = useState(false);
   const [l, setLesson] = useState<Lesson | null>(null),
     [initial, setInitial] = useState(empty),
+    [catalog, setCatalog] = useState<Catalog>({ repositories: [] }),
     [provider, setP] = useState<Provider>("codex"),
     [hasVoice, setHasVoice] = useState(false),
     [setup, setSetup] = useState(true),
@@ -66,7 +80,7 @@ function App() {
     [caption, setCaption] = useState(""),
     [captions, setCaptions] = useState(true),
     [level, setLevel] = useState(0),
-    [width, setWidth] = useState(28);
+    [width, setWidth] = useState(33);
   const current = useRef<Lesson | null>(null),
     voice = useRef<LessonVoice | null>(null),
     spoken = useRef(""),
@@ -102,7 +116,8 @@ function App() {
   useEffect(() => {
     void (async () => {
       try {
-        const c = await request("config");
+        const [c, cat] = await Promise.all([request("config"), loadCatalog()]);
+        setCatalog(cat);
         setInitial(c.target);
         setP(c.provider);
         setHasVoice(c.voice);
@@ -260,7 +275,42 @@ function App() {
     }
   }
   const active = !!l && !setup,
-    working = active && !!l.active;
+    working = active && !!l.active,
+    track = active ? l.target.track : undefined,
+    mood: Mood =
+      voiceStatus === "Speaking"
+        ? "speaking"
+        : voiceStatus === "Listening"
+          ? "listening"
+          : working
+            ? "reading"
+            : active
+              ? "ready"
+              : "standby",
+    status = voiceStatus || moodLabel[mood];
+  const presence = (
+    <div className={"presence " + mood}>
+      <Avatar mood={mood} />
+      <div className="presenceText">
+        <strong>Codebase Teacher</strong>
+        <small className="status">
+          <i className="dot" />
+          <span>{status}</span>
+        </small>
+        {active && (
+          <button className="context" onClick={target} title="New lesson">
+            <Route size={12} />
+            <span>
+              {track ? track.title : l.target.repo.split("/").pop()}
+              {" · "}
+              {l.target.head.slice(0, 7)}
+            </span>
+            <Plus size={12} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
   return (
     <div
       className="app"
@@ -274,8 +324,18 @@ function App() {
           Codebase <strong>Teacher</strong>
         </div>
         <span className="headerLine" />
-        <span className="workspace">Workspace</span>
+        <span className="workspace">
+          {active
+            ? (track ? track.title + " · " : "") + l.target.repo.split("/").pop()
+            : "Learning studio"}
+        </span>
         <nav>
+          {active && (
+            <button className="newLesson" onClick={target}>
+              <Plus size={15} />
+              <span>New lesson</span>
+            </button>
+          )}
           <button onClick={() => act(() => openPanel("history"))}>
             <History size={15} />
             <span>Lesson history</span>
@@ -289,6 +349,7 @@ function App() {
           </button>
         </nav>
       </header>
+      {narrow && <div className="mobileStage">{presence}</div>}
       <div className="mobiletabs">
         <button
           className={tab === "chat" ? "active" : ""}
@@ -317,24 +378,14 @@ function App() {
               Private
             </span>
           </div>
-          <div className="teacher">
-            <Avatar busy={!!working || voiceStatus === "Speaking"} />
-            <div>
-              <strong>Codebase Teacher</strong>
-              <small>
-                <i className="dot" />
-                {voiceStatus ||
-                  (working ? "Reading sources" : active ? "Ready" : "Standby")}
-              </small>
-            </div>
-          </div>
+          {!narrow && <div className="stage">{presence}</div>}
           <div className="conversation" aria-live="polite">
             {!active ? (
               <div className="hello">
                 <small>TEACHER</small>
                 <p>
-                  Choose a checkout and a teaching mode to begin. We’ll use the
-                  pinned source as our reference.
+                  Pick a Sample system and a learning track to begin. We’ll
+                  use the pinned source as our reference.
                 </p>
               </div>
             ) : (
@@ -528,8 +579,8 @@ function App() {
             if (e.key === "ArrowLeft" || e.key === "ArrowRight")
               setWidth(
                 Math.max(
-                  22,
-                  Math.min(33, width + (e.key === "ArrowLeft" ? -1 : 1)),
+                  26,
+                  Math.min(42, width + (e.key === "ArrowLeft" ? -1 : 1)),
                 ),
               );
           }}
@@ -538,8 +589,8 @@ function App() {
             if (e.currentTarget.hasPointerCapture(e.pointerId))
               setWidth(
                 Math.max(
-                  22,
-                  Math.min(33, (e.clientX / window.innerWidth) * 100),
+                  26,
+                  Math.min(42, (e.clientX / window.innerWidth) * 100),
                 ),
               );
           }}
@@ -555,7 +606,7 @@ function App() {
               {active ? l.target.head.slice(0, 8) : "No revision pinned"}
             </span>
             {active && (
-              <button title="New target" onClick={target}>
+              <button title="New lesson" onClick={target}>
                 <Plus size={15} />
               </button>
             )}
@@ -564,7 +615,12 @@ function App() {
             {!ready ? (
               <div className="setup">Opening workspace…</div>
             ) : setup ? (
-              <Target initial={initial} provider={provider} onStart={enter} />
+              <Target
+                initial={initial}
+                catalog={catalog}
+                provider={provider}
+                onStart={enter}
+              />
             ) : (
               l && (
                 <>
@@ -572,12 +628,33 @@ function App() {
                     <div className="eyeline">
                       <span />
                       {l.target.mode.toUpperCase()}
+                      {track && <em>· TRACK</em>}
                     </div>
-                    <h1>{l.target.repo.split("/").pop()}</h1>
+                    <h1>{track ? track.title : l.target.repo.split("/").pop()}</h1>
                     <p>
+                      {track && (
+                        <>
+                          {track.description}
+                          <br />
+                        </>
+                      )}
+                      {l.target.repo.split("/").pop()} ·{" "}
                       {l.target.pr || l.target.input.headRef} · {l.context}
                     </p>
+                    {track && track.paths.length > 0 && (
+                      <ul className="trackPaths" aria-label="Track paths">
+                        {track.paths.map((p) => (
+                          <li key={p}>
+                            <code>{p}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <div className="actions">
+                      <button className="switch" onClick={target}>
+                        <Route size={13} />
+                        Change system or track
+                      </button>
                       <button
                         onClick={() => act(() => request(path("refresh"), {}))}
                       >
@@ -639,7 +716,9 @@ function App() {
         </span>
         <span>
           <GitBranch size={12} />
-          {active ? l.target.mode : "No active lesson"}
+          {active
+            ? l.target.mode + (track ? " · " + track.title : "")
+            : "No active lesson"}
         </span>
         <span className="footVoice">
           <AudioLines size={12} />
@@ -711,7 +790,10 @@ function App() {
                       }
                     >
                       <FolderGit2 size={17} />
-                      <strong>{r.repo}</strong>
+                      <span className="historyText">
+                        <strong>{r.trackTitle || r.repo.split("/").pop()}</strong>
+                        <small>{r.repo}</small>
+                      </span>
                       <small>
                         {r.mode} · {r.head.slice(0, 8)}
                       </small>

@@ -8,11 +8,20 @@ import {
   FolderGit2,
   GitBranch,
   GitPullRequest,
+  Layers3,
   MessageCircle,
+  Route,
   Waypoints,
 } from "lucide-react";
 import { request } from "./api";
-import type { Lesson, Mode, Provider, TargetInput } from "../shared/types";
+import type {
+  CatalogRepository,
+  Lesson,
+  Mode,
+  Provider,
+  TargetInput,
+} from "../shared/types";
+import { type Catalog, CUSTOM, defaultRepository, systems } from "./catalog";
 export const modes = [
   { name: "Explain", icon: BookOpen, detail: "Trace a real code path" },
   {
@@ -26,27 +35,59 @@ export const modes = [
     detail: "Compare intent and code",
   },
 ] as const;
+// Fresh setup (no operator target) lands on demo-mono with a HEAD walkthrough.
+// An operator-configured checkout keeps its path, PR and refs; when the path
+// matches a catalog entry the picker shows that entry, otherwise "Custom".
+function initialRepository(initial: TargetInput, catalog: Catalog) {
+  if (!initial.checkoutPath) return defaultRepository(catalog)?.id ?? CUSTOM;
+  const match = catalog.repositories.find(
+    (r) => r.checkoutPath === initial.checkoutPath,
+  );
+  return match?.id ?? CUSTOM;
+}
 export function Target({
   initial,
+  catalog,
   provider,
   onStart,
 }: {
   initial: TargetInput;
+  catalog: Catalog;
   provider: Provider;
   onStart: (l: Lesson) => void;
 }) {
-  const [checkout, setCheckout] = useState(initial.checkoutPath ?? ""),
+  const fresh = !initial.checkoutPath;
+  const [repoId, setRepoId] = useState(() =>
+      initialRepository(initial, catalog),
+    ),
+    [trackId, setTrackId] = useState(() => {
+      const id = initialRepository(initial, catalog);
+      return catalog.repositories.find((r) => r.id === id)?.tracks[0]?.id ?? "";
+    }),
+    [checkout, setCheckout] = useState(initial.checkoutPath ?? ""),
     [pr, setPR] = useState(String(initial.pr ?? "")),
     [base, setBase] = useState(initial.baseRef ?? ""),
     [head, setHead] = useState(initial.headRef ?? ""),
     [refs, setRefs] = useState(!!initial.headRef),
     [type, setType] = useState(
-      initial.headRef && !initial.pr && !initial.baseRef ? "subsystem" : "pr",
+      fresh || (initial.headRef && !initial.pr && !initial.baseRef)
+        ? "subsystem"
+        : "pr",
     ),
     [mode, setMode] = useState<Mode>("Explain"),
     [audience, setAudience] = useState("Developer"),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const repo: CatalogRepository | null =
+      catalog.repositories.find((r) => r.id === repoId) ?? null,
+    grouped = systems(catalog),
+    track = repo?.tracks.find((t) => t.id === trackId) ?? null;
+  function chooseRepository(id: string) {
+    setRepoId(id);
+    const next = catalog.repositories.find((r) => r.id === id);
+    setTrackId(next?.tracks[0]?.id ?? "");
+    setError("");
+  }
   return (
     <div className="setup">
       <div className="intro">
@@ -57,8 +98,8 @@ export function Target({
           Choose your target<span>.</span>
         </h1>
         <p>
-          Start with a local checkout. Each lesson stays anchored to one
-          revision.
+          Pick a Sample system and a learning track, or point at any local
+          checkout. Each lesson stays anchored to one revision.
         </p>
         <div className="blueprint" aria-hidden="true">
           <div className="sheet back" />
@@ -80,11 +121,15 @@ export function Target({
             onStart(
               await request("lessons", {
                 target: {
-                  checkoutPath: checkout,
+                  checkoutPath: repo ? repo.checkoutPath : checkout,
                   pr: type === "pr" && pr ? pr : null,
                   baseRef: type === "pr" && refs && base ? base : null,
                   headRef: type === "subsystem" || refs ? head || "HEAD" : null,
                 },
+                track:
+                  repo && track
+                    ? { repositoryId: repo.id, trackId: track.id }
+                    : undefined,
                 mode,
                 provider,
                 audience,
@@ -100,34 +145,73 @@ export function Target({
         <section className="formSection">
           <div className="sectionTitle">
             <FolderGit2 />
-            <h2>Source target</h2>
+            <h2>Source</h2>
           </div>
-          <label>
-            Local checkout
-            <input
-              value={checkout}
-              required
-              onChange={(e) => setCheckout(e.target.value)}
-              placeholder="/path/to/your/repository"
-              spellCheck={false}
-            />
+          <label className="systemPick">
+            Sample system
+            <span className="selectWrap">
+              <select
+                aria-label="Repository"
+                value={repoId}
+                onChange={(e) => chooseRepository(e.target.value)}
+              >
+                {grouped.map(([system, repos]) => (
+                  <optgroup key={system} label={system}>
+                    {repos.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                        {r.tracks.length
+                          ? " · " +
+                            r.tracks.length +
+                            " track" +
+                            (r.tracks.length === 1 ? "" : "s")
+                          : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <optgroup label="Elsewhere">
+                  <option value={CUSTOM}>Custom checkout…</option>
+                </optgroup>
+              </select>
+              <ChevronDown size={15} />
+            </span>
           </label>
-          <div className="targettabs">
+          {repo ? (
+            <p className="checkoutPath">
+              <FolderGit2 size={12} />
+              <code>{repo.checkoutPath}</code>
+            </p>
+          ) : (
+            <label>
+              Local checkout
+              <input
+                value={checkout}
+                required
+                onChange={(e) => setCheckout(e.target.value)}
+                placeholder="/path/to/your/repository"
+                spellCheck={false}
+              />
+            </label>
+          )}
+          <div className="targettabs" role="group" aria-label="Revision">
+            <button
+              type="button"
+              className={type === "subsystem" ? "active" : ""}
+              aria-pressed={type === "subsystem"}
+              onClick={() => setType("subsystem")}
+            >
+              <GitBranch size={14} />
+              Walkthrough
+            </button>
             <button
               type="button"
               className={type === "pr" ? "active" : ""}
+              aria-pressed={type === "pr"}
               onClick={() => setType("pr")}
             >
               <GitPullRequest size={14} />
               Pull request
-            </button>
-            <button
-              type="button"
-              className={type === "subsystem" ? "active" : ""}
-              onClick={() => setType("subsystem")}
-            >
-              <GitBranch size={14} />
-              Subsystem
             </button>
           </div>
           {type === "pr" ? (
@@ -181,9 +265,61 @@ export function Target({
                 placeholder="HEAD"
                 onChange={(e) => setHead(e.target.value)}
               />
+              <small className="hint">
+                Leave empty to walk the checkout’s current HEAD.
+              </small>
             </label>
           )}
         </section>
+        {repo && repo.tracks.length > 0 && (
+          <section className="formSection">
+            <div className="sectionTitle">
+              <Route />
+              <h2>Learning track</h2>
+              <small className="sectionNote">
+                {repo.name} · {repo.tracks.length} tracks
+              </small>
+            </div>
+            <div className="tracks" role="group" aria-label="Learning track">
+              {repo.tracks.map((t) => (
+                <button
+                  type="button"
+                  key={t.id}
+                  className={trackId === t.id ? "active" : ""}
+                  aria-pressed={trackId === t.id}
+                  onClick={() => setTrackId(t.id)}
+                >
+                  <strong>{t.title}</strong>
+                  <small>{t.description}</small>
+                  <span className="paths">
+                    <Layers3 size={11} />
+                    {t.paths.length} path{t.paths.length === 1 ? "" : "s"}
+                  </span>
+                  {trackId === t.id && <Check className="tick" size={12} />}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={"whole " + (trackId === "" ? "active" : "")}
+                aria-pressed={trackId === ""}
+                onClick={() => setTrackId("")}
+              >
+                <strong>Whole repository</strong>
+                <small>No path scope. Ask about any file.</small>
+                {trackId === "" && <Check className="tick" size={12} />}
+              </button>
+            </div>
+            {track && (
+              <ul className="trackPaths" aria-label="Track paths">
+                {track.paths.map((p) => (
+                  <li key={p}>
+                    <code>{p}</code>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
         <section className="formSection">
           <div className="sectionTitle">
             <Compass />
