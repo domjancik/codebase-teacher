@@ -1,13 +1,15 @@
 import { request } from "./api";
 import { VoiceTurn } from "./voice-turn";
+import { speechCues } from "../shared/speech";
+export type SpokenCue = { messageId: string; index: number; text: string };
 export class LessonVoice {
   private token = crypto.randomUUID();
   private pc = new RTCPeerConnection();
   private stream?: MediaStream;
   private ctx?: AudioContext;
-  private audio = new Audio();
+  private audio?: HTMLAudioElement;
+  private nextAudio?: HTMLAudioElement;
   private generation = 0;
-  private objectUrl = "";
   private closed = false;
   private speaking = false;
   private listening = true;
@@ -21,6 +23,7 @@ export class LessonVoice {
     private state: (s: string) => void,
     private interrupt: () => void,
     private meter: (v: number) => void,
+    private highlight: (cue: SpokenCue | null) => void,
   ) {}
   async open() {
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -117,44 +120,63 @@ export class LessonVoice {
   }
   stopSpeech() {
     this.generation++;
-    this.audio.pause();
-    this.audio.removeAttribute("src");
-    if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
-    this.objectUrl = "";
+    for (const audio of [this.audio, this.nextAudio]) {
+      if (!audio) continue;
+      audio.onplaying = audio.onended = audio.onerror = audio.onwaiting = audio.onpause = null;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    this.audio = this.nextAudio = undefined;
+    this.highlight(null);
     if (this.speaking) this.state(this.idleState);
     this.speaking = false;
   }
-  async speak(messageId: string) {
+  async speak(messageId: string, markdown: string) {
     if (this.closed || this.turn.pending) return;
     this.stopSpeech();
     const generation = this.generation;
-    const r = await fetch("/api/lessons/" + this.id + "/speech", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messageId }),
-    });
-    if (!r.ok) {
-      if (generation === this.generation)
-        this.state("Speech unavailable · use text");
-      return;
-    }
-    const blob = await r.blob();
-    if (generation !== this.generation || this.closed) return;
-    this.objectUrl = URL.createObjectURL(blob);
-    this.audio.src = this.objectUrl;
-    this.audio.onended = () => {
-      if (generation !== this.generation || this.closed) return;
-      this.speaking = false;
-      this.state(this.idleState);
+    const cues = speechCues(markdown);
+    if (!cues.length) return;
+    const prepare = (index: number) => {
+      const audio = new Audio();
+      audio.preload = "auto";
+      audio.src = "/api/lessons/" + this.id + "/speech/" + encodeURIComponent(messageId)
+        + "/" + index + "?session=" + encodeURIComponent(this.token);
+      return audio;
     };
-    try {
-      await this.audio.play();
-      if (generation !== this.generation || this.closed) return;
-      this.speaking = true;
-      this.state("Speaking");
-    } catch {
-      if (generation === this.generation && !this.closed) this.state("Playback paused");
-    }
+    const play = async (index: number, audio: HTMLAudioElement) => {
+      const current = () => generation === this.generation && this.audio === audio;
+      this.audio = audio;
+      this.nextAudio = undefined;
+      audio.onplaying = () => {
+        if (!current()) return;
+        this.speaking = true;
+        this.state("Speaking");
+        this.highlight({ messageId, index, text: cues[index] });
+        if (index + 1 < cues.length && !this.nextAudio) this.nextAudio = prepare(index + 1);
+      };
+      audio.onwaiting = audio.onpause = () => {
+        if (current()) this.highlight(null);
+      };
+      audio.onended = () => {
+        if (!current()) return;
+        this.highlight(null);
+        if (index + 1 < cues.length) {
+          void play(index + 1, this.nextAudio ?? prepare(index + 1));
+        } else {
+          this.stopSpeech();
+        }
+      };
+      const failed = () => {
+        if (!current()) return;
+        this.stopSpeech();
+        this.state("Speech unavailable · use text");
+      };
+      audio.onerror = failed;
+      try { await audio.play(); } catch { failed(); }
+    };
+    await play(0, prepare(0));
   }
   close() {
     this.closed = true;

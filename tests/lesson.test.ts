@@ -755,3 +755,38 @@ test("steering interrupts a pending answer and scopes ongoing directions to the 
   await turn("Clear my preference.", "", preference);
   await turn("Give me a hint.", null, "");
 });
+
+test("approved teacher audio yields bytes before synthesis finishes and caches the complete clip", async () => {
+  const {speechAudio} = await import("../server/voice");
+  const x = await newLesson(f.input, "Teach-back", "codex", "Developer");
+  const opening = x.messages[0];
+  const previousFetch = globalThis.fetch;
+  const previousKey = process.env.OPENAI_API_KEY;
+  let finish!: () => void, requests = 0;
+  try {
+    process.env.OPENAI_API_KEY = "test-voice-only";
+    globalThis.fetch = async () => {
+      requests++;
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Uint8Array.of(1, 2));
+          finish = () => { controller.enqueue(Uint8Array.of(3)); controller.close(); };
+        },
+      }));
+    };
+    const signal = new AbortController().signal;
+    const audio = await speechAudio(x, opening.id, signal);
+    assert.ok(!Array.isArray(audio));
+    assert.deepEqual((await audio.next()).value, Buffer.from([1, 2]));
+    finish();
+    assert.deepEqual((await audio.next()).value, Buffer.from([3]));
+    assert.equal((await audio.next()).done, true);
+    assert.deepEqual(await speechAudio(x, opening.id, signal), [Buffer.from([1, 2, 3])]);
+    assert.equal(requests, 1);
+    await assert.rejects(speechAudio(x, opening.id, signal, 1, "expired"), /Reconnect/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previousKey;
+  }
+});

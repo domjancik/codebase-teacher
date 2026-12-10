@@ -26,3 +26,12 @@ test("ordinary answers auto-submit after a pause and a new utterance uses its ow
   assert.equal(turn.finish(4600), undefined);
   assert.equal(turn.finish(5500), "After enqueue.");
 });
+
+test("a confirmed handoff counts silence already measured while waiting for the transcript", () => {
+  const turn = new VoiceTurn();
+  turn.activity(1000);
+  turn.append({delta:"The queue.", start_ms:400, end_ms:1050}, 1900);
+  turn.delegation(1100);
+  assert.equal(turn.finish(2100), undefined);
+  assert.equal(turn.finish(2250), "The queue.");
+});

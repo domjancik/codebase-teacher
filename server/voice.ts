@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { speechCues } from "../shared/speech";
 import { randomUUID } from "node:crypto";
 import { load, asset, cachedBytes } from "./store";
 import { authorize, events } from "./lesson";
@@ -7,7 +8,7 @@ import { hash } from "./git";
 const pending = new Map<string, string>();
 const sockets = new Map<
   string,
-  { socket: WebSocket; token: string; close: () => void }
+  { socket: WebSocket; token: string; close: () => void; approvedPlayback?: string }
 >();
 function key() {
   if (!process.env.OPENAI_API_KEY)
@@ -141,50 +142,53 @@ export async function connect(l: Lesson, sdp: string, token: string) {
   }
   return { sdp: result.transport.sdp };
 }
-export async function clip(l: Lesson, messageId: string) {
-  await authorize(l, true);
-  const m = l.messages.find((m) => m.id === messageId && m.role === "teacher");
+export async function speechAudio(l: Lesson, messageId: string, signal: AbortSignal, cue?: number, token?: string) {
+  const connection = sockets.get(l.id);
+  if (cue !== undefined && (!connection || connection.token !== token))
+    throw Error("Reconnect the microphone to play this reply.");
+  // The router checks freshness on every request. Force revalidation at the
+  // start of each playback, as for the whole-message speech endpoint.
+  if (cue === undefined || cue === 0 || connection?.approvedPlayback !== messageId) {
+    await authorize(l, true);
+    if (connection && cue !== undefined) connection.approvedPlayback = messageId;
+  }
+  signal.throwIfAborted();
+  const m = l.messages.find((m) => m.id === messageId && m.role === "teacher" && !m.superseded);
   if (!m || l.state === "error") throw Error("Approved speech unavailable.");
-  const k = hash(
-    JSON.stringify([
-      "speech/v1",
-      "gpt-4o-mini-tts",
-      "coral",
-      l.target.checkout,
-      m.text,
-      l.evidence
-        .filter((e) => m.evidence.includes(e.id))
-        .map((e) => [e.digest, e.scope]),
-    ]),
-  );
-  const prior = cachedBytes(k);
-  if (prior) return prior;
+  const input = cue === undefined ? m.text : speechCues(m.text)[cue];
+  if (!input) throw Error("Unknown speech segment.");
+  const k = hash(JSON.stringify([
+    cue === undefined ? "speech/v1" : "speech/cue-v1",
+    "gpt-4o-mini-tts", "coral", l.target.checkout, input,
+    l.evidence.filter((e) => m.evidence.includes(e.id)).map((e) => [e.digest, e.scope]),
+  ]));
+  const cached = cachedBytes(k);
+  if (cached) return [cached];
   const r = await fetch("https://api.openai.com/v1/audio/speech", {
     method: "POST",
-    headers: {
-      Authorization: "Bearer " + key(),
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(40000),
-    body: JSON.stringify({
-      model: "gpt-4o-mini-tts",
-      voice: "coral",
-      input: m.text,
-      response_format: "mp3",
-    }),
+    headers: { Authorization: "Bearer " + key(), "Content-Type": "application/json" },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(40000)]),
+    body: JSON.stringify({model: "gpt-4o-mini-tts", voice: "coral", input, response_format: "mp3"}),
   });
-  if (!r.ok)
-    throw Error("Speech rendering unavailable (HTTP " + r.status + ").");
-  const bytes = Buffer.from(await r.arrayBuffer());
-  return asset(
-    k,
-    {
-      revision: l.target.head,
-      base: l.target.base,
-      message: m.id,
-      renderer: "speech/v1",
-      sources: m.evidence,
-    },
-    () => bytes,
-  ).bytes;
+  if (!r.ok || !r.body) throw Error("Speech rendering unavailable (HTTP " + r.status + ").");
+  const reader = r.body.getReader();
+  async function* stream() {
+    const chunks: Buffer[] = [];
+    try {
+      for (;;) {
+        const result = await reader.read();
+        if (result.done) break;
+        const chunk = Buffer.from(result.value);
+        chunks.push(chunk);
+        yield chunk;
+      }
+      if (!signal.aborted && chunks.length) asset(k, {
+        revision: l.target.head, base: l.target.base, message: messageId, cue,
+        renderer: "speech/v1", sources: m!.evidence,
+      }, () => Buffer.concat(chunks));
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+  return stream();
 }

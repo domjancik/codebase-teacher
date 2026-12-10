@@ -1581,3 +1581,11 @@ footer span {
     padding-bottom: 12px;
   }
 }
+
+.teacherReply .spokenCue {
+  background: #ffdf88;
+  color: #203023;
+  border-radius: .15em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}

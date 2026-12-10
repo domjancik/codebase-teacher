@@ -54,7 +54,7 @@ Set `OPENAI_API_KEY` in the server environment or the repository’s `.env`, the
 
 Connect the mic once during a lesson. Hands-free listening starts immediately. Speak over the teacher to interrupt playback. The app groups GPT-Live transcript fragments using microphone activity, a pause and any client-delegation signal. When you finish, it submits one answer and reads the teacher’s accepted reply. Live captions show what the mic hears. You can type separately or use **Revise answer** to correct a submitted transcript. Turn off **Hands-free** for push-to-talk with the button or **Alt+Space**. Disconnect to stop microphone capture.
 
-GPT-Live receives microphone audio over WebRTC. Repository facts, assessments and board updates come from the selected teaching backend. After the board commits, the browser plays an OpenAI speech clip of the approved wording while the mic remains open. The app retains approved teacher clips for replay. Microphone audio is not recorded locally.
+GPT-Live receives microphone audio over WebRTC. Repository facts, assessments and board updates come from the selected teaching backend. After source validation, the browser streams the first spoken sentence and preloads the next during playback. The conversation highlights the sentence playing and shows it in captions. Interrupting clears the highlight and cancels queued audio. The app caches completed sentence clips for replay. Microphone audio is not recorded locally.
 
 The transport and playback choices follow the [GPT-Live delegation guide](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client) and [server control guide](https://developers.openai.com/api/docs/guides/voice-server-controls).
 

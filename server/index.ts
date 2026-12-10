@@ -1,5 +1,6 @@
 import { catalog } from "./catalog";
 import express from "express";
+import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import path from "node:path";
 import { config, provider, root, targetInput } from "./config";
@@ -17,7 +18,7 @@ import {
   switchProvider,
 } from "./lesson";
 import { diagnostics } from "./doctor";
-import { connect, closeVoice, clip } from "./voice";
+import { connect, closeVoice, speechAudio } from "./voice";
 import { secret, verifyAccess } from "./git";
 const app = express(),
   port = Number(process.env.PORT || 4317);
@@ -52,6 +53,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "96kb" }));
 app.use((req, res, next) => {
   if (req.body && secret(JSON.stringify(req.body))) {
+    if (res.headersSent || res.destroyed) return;
     res.status(400).json({ error: "Remove credentials from the request." });
     return;
   }
@@ -237,13 +239,21 @@ router.post("/voice/close", (req, res) => {
   closeVoice(res.locals.id, z.string().uuid().parse(req.body.token));
   res.json({ ok: true });
 });
-router.post("/speech", async (req, res) => {
-  res
-    .type("audio/mpeg")
-    .send(
-      await clip(load(res.locals.id), z.string().parse(req.body.messageId)),
-    );
-});
+async function streamSpeech(req: express.Request, res: express.Response) {
+  const controller = new AbortController();
+  res.once("close", () => controller.abort());
+  const segmented = req.method === "GET";
+  const chunks = await speechAudio(load(res.locals.id),
+    z.string().parse(segmented ? req.params.messageId : req.body.messageId),
+    controller.signal,
+    segmented ? z.coerce.number().int().min(0).parse(req.params.cue) : undefined,
+    segmented ? z.string().uuid().parse(req.query.session) : undefined,
+  );
+  res.type("audio/mpeg").set("Accept-Ranges", "none");
+  await pipeline(chunks, res, { signal: controller.signal });
+}
+router.post("/speech", streamSpeech);
+router.get("/speech/:messageId/:cue", streamSpeech);
 app.use("/api", (_req, res) => res.sendStatus(404));
 app.use(express.static(path.join(root, "dist")));
 app.use(
@@ -253,6 +263,7 @@ app.use(
     res: express.Response,
     _next: express.NextFunction,
   ) => {
+    if (res.headersSent || res.destroyed) return;
     res.status(400).json({
       error:
         err instanceof z.ZodError

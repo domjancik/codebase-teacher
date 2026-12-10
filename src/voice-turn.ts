@@ -37,11 +37,15 @@ export class VoiceTurn {
     // A provider handoff shortens the pause. Ordinary conversational answers
     // can arrive without a delegation, so also support a longer natural pause.
     const pause = this.delegatedAt >= this.startMs ? 1000 : 1900;
-    if (!this.pending || now - this.lastSpeech < pause || now - this.lastDelta < pause)
+    // Once the handoff covers the last fragment, count the silence the mic
+    // already measured while transcription was in flight.
+    const settled = this.delegatedAt >= this.endMs && Number.isFinite(this.lastSpeech) ? 350 : pause;
+    if (!this.pending || now - this.lastSpeech < pause || now - this.lastDelta < settled)
       return;
     const text = this.text.trim();
     this.committedMs = this.endMs;
     this.text = "";
+    this.lastSpeech = -Infinity;
     this.startMs = Infinity;
     this.delegatedAt = -Infinity;
     return text;

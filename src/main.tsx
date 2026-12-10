@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import Markdown from "react-markdown";
+import { TeacherReply } from "./TeacherReply";
 import {
   Activity,
   ArrowUp,
@@ -31,7 +31,7 @@ import { Target } from "./Target";
 import { Board } from "./Board";
 import { Avatar, type Mood } from "./Avatar";
 import { type Catalog, loadCatalog } from "./catalog";
-import { LessonVoice } from "./voice";
+import { LessonVoice, type SpokenCue } from "./voice";
 import "./style.css";
 type Panel = "history" | "diagnostics" | "recap" | null;
 const empty: TargetInput = {
@@ -77,6 +77,7 @@ function App() {
     [err, setErr] = useState(""),
     [draft, setDraft] = useState(""),
     [voiceStatus, setVS] = useState(""),
+    [spokenCue, setSpokenCue] = useState<SpokenCue | null>(null),
     [hands, setHands] = useState(true),
     [revises, setRevises] = useState(""),
     [caption, setCaption] = useState(""),
@@ -98,6 +99,7 @@ function App() {
     voice.current?.close();
     voice.current = null;
     setVS("");
+    setSpokenCue(null);
     setHands(true);
     setLevel(0);
   }
@@ -161,7 +163,7 @@ function App() {
           requestAnimationFrame(() => {
             if (current.current?.seq === n.seq)
               void voice.current
-                ?.speak(ev.turnId)
+                ?.speak(ev.turnId, n.messages.at(-1)!.text)
                 .catch(() => setVS("Speech unavailable"));
           });
         }
@@ -272,6 +274,7 @@ function App() {
           void request("lessons/" + a.id + "/cancel", { turnId: a.active }).catch(() => {});
       },
       (v) => setLevel(Math.min(1, v * 5)),
+      (cue) => { if (voice.current === session) setSpokenCue(cue); },
     );
     voice.current = session;
     try {
@@ -279,7 +282,7 @@ function App() {
       const m = current.current?.messages.at(-1);
       if (voice.current === session && m?.role === "teacher") {
         spoken.current = m.id;
-        await session.speak(m.id);
+        await session.speak(m.id, m.text);
       }
     } catch (e) {
       if (voice.current === session) disconnect();
@@ -409,11 +412,7 @@ function App() {
                     {m.superseded ? " · SUPERSEDED" : ""}
                   </small>
                   {m.role === "teacher" ? (
-                    <div className="teacherReply">
-                      <Markdown components={{ img: ({ alt }) => alt || null }}>
-                        {m.text}
-                      </Markdown>
-                    </div>
+                    <TeacherReply text={m.text} cue={spokenCue?.messageId === m.id ? spokenCue.index : undefined} />
                   ) : (
                     <p>{m.text}</p>
                   )}
@@ -732,11 +731,7 @@ function App() {
       {active && voiceStatus && captions && (
         <div className="captions" aria-live="polite">
           <ClosedCaption size={15} />
-          {voiceStatus === "Speaking"
-            ? l.messages
-                .filter((m) => m.role === "teacher" && !m.superseded)
-                .at(-1)?.text
-            : caption || voiceStatus}
+          {spokenCue?.text || caption || voiceStatus}
         </div>
       )}
       <footer>

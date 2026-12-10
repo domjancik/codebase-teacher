@@ -81,7 +81,7 @@ export function jsonSchema(schema: z.ZodType) {
   const { $schema, ...body } = z.toJSONSchema(schema);
   return body;
 }
-export function codexArgs(schema: object) {
+export function codexArgs(schema: object, conversational = false) {
   const schemaFile = path.join(worker, hash(JSON.stringify(schema)) + ".json");
   writeFileSync(schemaFile, JSON.stringify(schema), { mode: 0o600 });
   return [
@@ -89,6 +89,7 @@ export function codexArgs(schema: object) {
     "--ignore-user-config",
     "--ignore-rules",
     "--ephemeral",
+    ...(conversational ? ["-c", 'model_reasoning_effort="low"'] : []),
     "--skip-git-repo-check",
     "--sandbox",
     "read-only",
@@ -168,10 +169,11 @@ export function runner(
         const schema = jsonSchema(resultSchema);
         const args =
           p === "codex"
-            ? codexArgs(schema)
+            ? codexArgs(schema, coaching)
             : [
                 "-p",
                 "--restricted",
+                ...(coaching ? ["--effort", "low"] : []),
                 "--strict-mcp-config",
                 "--mcp-config",
                 '{"mcpServers":{}}',

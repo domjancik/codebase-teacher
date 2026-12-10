@@ -47,6 +47,10 @@ try {
       viewport: { width: 1360, height: 900 },
     }),
     p = await ctx.newPage();
+  p.on("response", r => {
+    if (new URL(r.url()).pathname.includes("/speech/") && r.status() >= 400)
+      console.log("Speech stream failed:", r.status(), new URL(r.url()).pathname);
+  });
   p.on("pageerror", (e) => console.log("Browser error:", e.message));
   await p.addInitScript(() => {
     const create = RTCPeerConnection.prototype.createDataChannel;
@@ -115,7 +119,12 @@ try {
     .getByText("Speaking", { exact: true })
     .first()
     .waitFor({ timeout: 45000 });
-  console.log("WebRTC and proactive clip playback verified");
+  const marked = p.locator(".teacherReply mark.spokenCue");
+  await marked.filter({hasText: "Describe dispatch in your own words."}).waitFor();
+  await marked.filter({hasText: "What changes for the caller?"}).waitFor({timeout: 20000});
+  if (!(await p.locator(".captions").innerText()).includes("What changes for the caller?"))
+    throw Error("Caption and spoken sentence differ.");
+  console.log("WebRTC playback, advancing sentence highlights and synchronized captions verified");
 
   if (process.env.MIC_WAV) {
     if (!(await p.getByLabel("Hands-free").isChecked()))
@@ -126,11 +135,15 @@ try {
         window.dispatchEvent(new Event("test-utterance"));
       });
       await p.waitForFunction(() => document.documentElement.dataset.playerPaused === "true");
+      await marked.first().waitFor({state: "hidden"});
       await p.waitForFunction(n => document.querySelectorAll(".message.learner").length === n,
         i, { timeout: 45000 });
       await p.waitForFunction(n => document.querySelectorAll(".message.teacher").length === n + 1,
         i, { timeout: 175000 });
-      await p.getByText("Speaking", {exact:true}).first().waitFor({ timeout: 45000 });
+      await p.getByText("Speaking", {exact:true}).first().waitFor({ timeout: 45000 }).catch(async (error) => {
+        console.log("Voice state at timeout:", await p.locator(".presence .status").first().innerText());
+        throw error;
+      });
     }
     if (process.env.EXPECT_DELEGATION === "1")
       await p.waitForFunction(() => document.documentElement.dataset.clientDelegation === "received");
