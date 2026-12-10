@@ -1,0 +1,100 @@
+import { DatabaseSync } from "node:sqlite";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { data } from "./config";
+import { hash } from "./git";
+import type { Lesson } from "../shared/types";
+const file = path.join(data, "lessons.sqlite");
+const db = new DatabaseSync(file);
+chmodSync(file, 0o600);
+db.exec(
+  "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS assets (key TEXT PRIMARY KEY,digest TEXT NOT NULL,manifest TEXT NOT NULL)",
+);
+export function save(l: Lesson) {
+  db.prepare("INSERT OR REPLACE INTO lessons VALUES(?,?)").run(
+    l.id,
+    JSON.stringify(l),
+  );
+}
+export function load(id: string): Lesson {
+  const r = db.prepare("SELECT state FROM lessons WHERE id=?").get(id);
+  if (!r) throw Error("Lesson not found.");
+  return JSON.parse(String(r.state));
+}
+export function history() {
+  return db
+    .prepare(
+      "SELECT id,json_extract(state,'$.target.repo') repo,json_extract(state,'$.target.head') head,json_extract(state,'$.target.mode') mode FROM lessons ORDER BY rowid DESC LIMIT 80",
+    )
+    .all();
+}
+export function asset(key: unknown, manifest: unknown, render: () => Buffer) {
+  const k = hash(JSON.stringify(key)),
+    r = db.prepare("SELECT digest FROM assets WHERE key=?").get(k);
+  if (r) {
+    const f = path.join(data, "blobs", String(r.digest));
+    if (existsSync(f)) {
+      const bytes = readFileSync(f);
+      if (hash(bytes) === r.digest) {
+        db.prepare("UPDATE assets SET manifest=? WHERE key=?").run(
+          JSON.stringify(manifest),
+          k,
+        );
+        return { bytes, hit: true };
+      }
+    }
+  }
+  const bytes = render(),
+    digest = hash(bytes);
+  writeFileSync(path.join(data, "blobs", digest), bytes, { mode: 0o600 });
+  db.prepare("INSERT OR REPLACE INTO assets VALUES(?,?,?)").run(
+    k,
+    digest,
+    JSON.stringify(manifest),
+  );
+  return { bytes, hit: false };
+}
+export function cachedBytes(k: string): Buffer | null {
+  const r = db
+    .prepare("SELECT digest FROM assets WHERE key=?")
+    .get(hash(JSON.stringify(k)));
+  if (!r) return null;
+  try {
+    const bytes = readFileSync(path.join(data, "blobs", String(r.digest)));
+    return hash(bytes) === r.digest ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+db.exec(
+  "CREATE TABLE IF NOT EXISTS answer_basis (lesson TEXT PRIMARY KEY, answer TEXT NOT NULL, state TEXT NOT NULL)",
+);
+export function beforeAnswer(l: Lesson, id: string) {
+  const basis = {
+    model: l.model,
+    board: l.board,
+    card: l.card,
+    state: l.state,
+    transfer: l.metrics.transfer,
+  };
+  db.prepare("INSERT OR REPLACE INTO answer_basis VALUES(?,?,?)").run(
+    l.id,
+    id,
+    JSON.stringify(basis),
+  );
+}
+export function restoreBeforeAnswer(l: Lesson, id: string) {
+  const row = db
+    .prepare("SELECT state FROM answer_basis WHERE lesson=? AND answer=?")
+    .get(l.id, id);
+  if (!row) {
+    l.model = null;
+    return;
+  }
+  const { model, board, card, state, transfer } = JSON.parse(String(row.state));
+  l.model = model;
+  l.board = board;
+  l.card = card;
+  l.state = state;
+  l.metrics.transfer = transfer;
+}

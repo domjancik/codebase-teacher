@@ -1,0 +1,189 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { config, root, worker, type Provider } from "./config";
+import { command, CommandError } from "./process";
+import { hash } from "./git";
+const refs = z.array(z.string());
+export const claimSchema = z
+  .object({
+    text: z.string(),
+    kind: z.enum([
+      "implemented",
+      "intended",
+      "observed",
+      "inferred",
+      "unresolved",
+    ]),
+    evidence: refs,
+  })
+  .strict();
+export const output = z
+  .object({
+    claims: z.array(claimSchema),
+    assessments: z.array(
+      z
+        .object({
+          status: z.enum([
+            "supported",
+            "conflicting",
+            "incomplete",
+            "not verifiable",
+          ]),
+          feedback: z.string(),
+          quote: z.string(),
+          evidence: refs,
+        })
+        .strict(),
+    ),
+    question: z.string(),
+    scene: z.enum(["code", "diff", "timeline", "graph", "comparison"]),
+    title: z.string(),
+    edges: z.array(
+      z.object({ from: z.number().int(), to: z.number().int() }).strict(),
+    ),
+    scenarios: z.array(
+      z.object({ name: z.string(), steps: z.array(z.number().int()) }).strict(),
+    ),
+    goal: z.string(),
+    owners: refs,
+    invariants: refs,
+    unknowns: refs,
+    next: z.enum(["listening", "prediction", "clarify", "open"]),
+  })
+  .strict();
+export type Output = z.infer<typeof output>;
+export const skill = readFileSync(
+  path.join(root, "skills/system-teacher/SKILL.md"),
+  "utf8",
+);
+export function jsonSchema(schema: z.ZodType) {
+  const { $schema, ...body } = z.toJSONSchema(schema);
+  return body;
+}
+export function codexArgs(schema: object) {
+  const schemaFile = path.join(worker, hash(JSON.stringify(schema)) + ".json");
+  writeFileSync(schemaFile, JSON.stringify(schema), { mode: 0o600 });
+  return [
+    "exec",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--ephemeral",
+    "--skip-git-repo-check",
+    "--sandbox",
+    "read-only",
+    "-c",
+    'approval_policy="never"',
+    "-c",
+    'web_search="disabled"',
+    ...[
+      "shell_tool",
+      "unified_exec",
+      "plugins",
+      "apps",
+      "hooks",
+      "multi_agent",
+      "skill_search",
+      "skill_mcp_dependency_install",
+    ].flatMap((f) => ["--disable", f]),
+    "--json",
+    "--output-schema",
+    schemaFile,
+    "-",
+  ];
+}
+export function parseResult(p: Provider, s: string) {
+  if (p === "claude") {
+    const envelope = JSON.parse(s);
+    if (envelope.is_error || !envelope.structured_output)
+      throw Error("Claude returned no structured result.");
+    return envelope.structured_output;
+  }
+  let last;
+  for (const line of s.trim().split("\n")) {
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (e.type === "item.completed" && e.item?.type === "agent_message")
+      last = e.item.text;
+    if (e.type === "turn.failed" || e.type === "error")
+      throw Error("Codex reported a failed turn.");
+    if (
+      e.type === "item.completed" &&
+      [
+        "command_execution",
+        "mcp_tool_call",
+        "file_change",
+        "web_search",
+      ].includes(e.item?.type)
+    )
+      throw Error("Unexpected tool use in teaching pass.");
+  }
+  if (!last) throw Error("Codex returned no structured result.");
+  return JSON.parse(last);
+}
+export type RunEvent =
+  | { type: "started" | "progress" | "cancelled" }
+  | { type: "completed"; value: Output }
+  | { type: "failed"; reason: string };
+export interface TeachingRunner {
+  run(
+    request: { prompt: string },
+    signal: AbortSignal,
+  ): AsyncGenerator<RunEvent>;
+}
+export function runner(
+  p: Provider,
+  bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
+): TeachingRunner {
+  return {
+    async *run({ prompt }, signal) {
+      yield { type: "started" };
+      try {
+        const schema = jsonSchema(output);
+        const args =
+          p === "codex"
+            ? codexArgs(schema)
+            : [
+                "-p",
+                "--restricted",
+                "--strict-mcp-config",
+                "--mcp-config",
+                '{"mcpServers":{}}',
+                "--tools",
+                "",
+                "--permission-mode",
+                "dontAsk",
+                "--no-session-persistence",
+                "--disable-slash-commands",
+                "--output-format",
+                "json",
+                "--json-schema",
+                JSON.stringify(schema),
+              ];
+        yield { type: "progress" };
+        const raw = await command(bin, args, {
+          input: skill + "\n\n" + prompt,
+          signal,
+          timeout: 150000,
+        });
+        const value = output.parse(parseResult(p, raw));
+        if (signal.aborted) yield { type: "cancelled" };
+        else yield { type: "completed", value };
+      } catch (e) {
+        if (signal.aborted) yield { type: "cancelled" };
+        else
+          yield {
+            type: "failed",
+            reason:
+              e instanceof CommandError
+                ? e.message
+                : "Invalid structured reply. Retry this turn.",
+          };
+      }
+    },
+  };
+}

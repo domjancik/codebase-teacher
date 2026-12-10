@@ -1,0 +1,97 @@
+# Codebase Teacher
+
+Run a private lesson on a local Git checkout. The teacher cites the pinned source, listens to a complete explanation, and checks the learner’s account against the same revision. A local SQLite database keeps the conversation and board together when you switch between Codex and Claude.
+
+## Run locally
+
+Use Node.js 22.16 or newer, npm, Git, and at least one signed-in teaching CLI. The adapters have been exercised with Codex CLI 0.172.0 and Claude Code 2.1.341. They depend on those CLIs’ headless structured-output and isolation flags.
+
+```sh
+npm ci
+npm run doctor
+npm run dev
+```
+
+Open **http://127.0.0.1:4317**. Development mode watches the client bundle and the Node server. To run a built client, use `npm run build` followed by `npm start`. Set `PORT` to change the loopback port.
+
+The target picker starts empty. An optional `teacher.config.local.json` sets defaults. Copy `teacher.config.example.json` and edit the fields you need. The local override, `.env`, lesson database, and blob cache are gitignored.
+
+## Pick a target
+
+1. Enter an absolute checkout path or a path starting with `~/`.
+2. For a GitHub PR, enter its HTTPS URL or positive number. A number uses the checkout’s upstream remote when present, then origin. Authenticated `gh` resolves base and head commits. A fork checkout must match the PR’s base or verified head repository.
+3. For offline work, expand **Explicit Git refs** and supply both refs. A self-hosted GitLab merge request or Bitbucket pull request URL can accompany those refs when it matches a checkout remote. For a walkthrough of one commit, choose **Subsystem** and enter a branch or SHA. Its default is `HEAD`.
+4. Select **Explain**, **Teach-back**, or **Align a feature**. Choose the audience, select a runner in the conversation pane, and start the lesson.
+
+Git reads come from commit objects. PR diffs start at the merge base. A deleted file’s diff links to its base-side lines. Missing objects require an operator fetch or different refs. **Check revision** compares the original selection with its current tip. **Switch to latest** opens a separate lesson. The original stays available in **Lesson history**.
+
+## Work through a lesson
+
+**Explain** opens with the source board and builds a sourced explanation. **Teach-back** opens with one question and conceals the reference board. **Align a feature** collects the intended change and compares it with the implementation. Paste a ticket or ADR URL to request organizational evidence. The teacher leaves disagreement open when it cannot verify the account.
+
+Use the runner selector between turns or during research. A switch cancels the old turn. The application retains the transcript, revision and committed board. An invalid reply offers **Retry turn**. The teacher checks source IDs, revision and freshness before accepting a reply. A conflicting assessment also needs a matching quotation in pinned code, a test, or a diff.
+
+Select a scene to inspect its evidence. **Pin scene** holds your place through new turns. **Follow teacher** resumes automatic navigation. Timelines support stepping, scrubbing and manual playback. An explanation can include a source-linked graph, an alternate scenario or a comparison of intent and implementation. Manual playback is independent of narration.
+
+**Lesson recap** lets you edit the agreed model and its open decisions before exporting a private JSON LessonCard. The export includes source anchors and checks for understanding. Raw learner responses and audio are excluded. Lessons using organizational sources stay local because the app cannot verify another viewer’s source permissions.
+
+## Connect Unblocked
+
+Use the named MCP connection already configured for a CLI. Set `unblocked.serverName` to its exact name. Set `unblocked.via` to `active` to follow the teaching CLI, or pin it to `codex` or `claude` independently. CLI login and MCP authentication remain in those tools.
+
+The retrieval worker discovers the actual read-tool schemas and invokes only `context_get_urls` and `context_research`. It supports configured stdio MCP servers and Codex streamable HTTP connections. For remote Codex OAuth, the worker uses Codex’s app-server tool-call interface. For Claude connections available only through a hosted connector, select a working Codex connection or the official Unblocked stdio installation. Diagnostics performs an actual read. The teaching CLI receives selected excerpts in a separate tool-free pass.
+
+If the read fails or returns no cited sources, the lesson shows **Code only**. An Unblocked excerpt carries its own source URL, digest, retrieval time and access scope. Code indexed by Unblocked does not establish behavior at the selected Git head. Reopening a restricted lesson verifies its sources. Reads also recheck after `unblocked.ttlMinutes` and on explicit refresh. A changed or inaccessible external source blocks replay of the restricted material.
+
+Setup instructions are available in the [Unblocked MCP guide](https://docs.getunblocked.com/unblocked-mcp/mcp-overview).
+
+## Voice
+
+Set `OPENAI_API_KEY` in the server environment or the repository’s `.env`, then restart the server. The app sends browser microphone audio to GPT-Live over WebRTC. The local server negotiates the connection and attaches a control WebSocket. The long-lived key stays on the server and is removed from the environments of Git, CLI and MCP subprocesses.
+
+Connect the mic during a lesson. Hold **Hold to talk** or **Alt+Space**, or enable **Hands-free**. Transcript fragments accumulate in the composer. Review the complete answer and press **Send** to submit it. **Revise answer** lets you correct the latest submitted transcript and reassess it. The previous response is marked superseded. Captions and mute controls remain reachable on mobile.
+
+GPT-Live client delegation uses the application’s teaching backend. The server acknowledges a delegation while the learner completes their answer. The browser plays a separately rendered OpenAI speech clip for the accepted teacher message after the board commit. This gives the opening question and subsequent replies the wording approved by the teacher. Barge-in, a provider change, cancellation, or changing targets invalidates queued playback. The app retains approved teacher clips for replay. It does not record microphone audio. CLI inference, Unblocked reads, GPT-Live and speech rendering use external services.
+
+The transport and playback choices follow the [GPT-Live delegation guide](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client) and [server control guide](https://developers.openai.com/api/docs/guides/voice-server-controls).
+
+## Local state and scope
+
+- `.teacher/lessons.sqlite` holds lessons, monotonically sequenced events’ committed state, private reference models, and cache manifests. The SSE channel signals a state change. On reconnect, the client reloads the latest committed snapshot.
+- `.teacher/blobs/` holds content-addressed scenes, initial reference results and approved speech clips. Scene keys include renderer and schema versions, parameters, source digests and scope. Unchanged dependencies can reuse a scene at another revision. Exact initial model hits also skip inference. Diagnostics shows hits, misses, time to first board and latest turn latency for the open lesson.
+- `TEACHER_DATA_DIR` changes the database, blob and worker directory. `TEACHER_CONFIG` selects an alternate local override file. Back up the entire data directory while the server is stopped to preserve the lessons.
+- Retrieval uses bounded excerpts. It prioritizes changed files, tests, entry points, and named symbols. For a large PR, ask about a specific path or symbol to narrow the evidence. A missing excerpt remains an open question.
+- This is a single-user loopback application. It rejects cross-origin requests, foreign Host headers and non-JSON writes. Its private files rely on the local operating-system account. It has no team publishing or employee scoring.
+
+## Validation
+
+```sh
+npm run build
+npm test
+```
+
+The credential-free suite creates disposable Git repositories, fake CLI transcripts and a real stdio MCP fixture. It exercises PR and fork selection, offline refs, missing objects, a moving head, deletion anchors, both subprocess formats, cancellation, late results, schema failures, twelve assessment scenarios, source access, export restrictions, origin checks, a second target, and reuse after revision changes.
+
+The following opt-in checks use external services. Each uses synthetic inputs or a disposable target.
+
+```sh
+npm run smoke
+npm run test:calibrate
+npm run smoke:browser
+```
+
+`smoke` checks cancellation and structured replies on both real CLIs. `test:calibrate` prints twelve real replies and the expected assessment for manual review. `CALIBRATION_CASE=11` runs only the missing-ticket case. The browser smoke uses installed Google Chrome, the OpenAI voice key, and Codex. Set `MIC_WAV` to an absolute path to a synthetic spoken WAV for the caption and interruption checks. Set `EXPECT_DELEGATION=1` with a recording that asks the teacher to look up a source to also require a provider client-delegation event. Chrome supplies the simulated microphone. No physical microphone is needed.
+
+During implementation, both CLIs returned structured replies and cancelled successfully. The synthetic browser run negotiated WebRTC and the server control connection, played the proactive question, received a client-delegation event and speech captions, interrupted playback, switched to a typed answer, received a sourced correction, and restored the recap after reload. The twelve live calibration turns covered both providers. In the missing-ticket case, a follow-up run requested the ticket link and classified its intent as unverifiable.
+
+The operator-selected PR, a real Unblocked citation checked against its diff, physical microphone use, and the two-engineer comparison with a feature owner remain pilot checks. On the implementation machine, the configured default MCP name was unavailable and the discovered hosted Claude Unblocked connector reported that it needed authentication.
+
+## Teaching policy and upstream material
+
+Both runners load the canonical instruction-only policy in [skills/system-teacher/SKILL.md](skills/system-teacher/SKILL.md). The application owns validation, cancellation, source access and rendering. The upstream instructions below informed the policy and adapter. The app does not download skills at runtime.
+
+| Source                                                                                                                                                    | Reviewed revision | Use                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------- |
+| [Unblocked skills](https://github.com/unblocked/skills/tree/654ef15c4a9a93b6a6cea4747790d4b2ada35b26/skills)                                              | `654ef15`         | URL retrieval, research and the distinction between MCP and CLI tools |
+| [Explaining codebases](https://github.com/analyticalmonk/explain-this/blob/f64dab456ca23a351fe4d932c4e73bc91d3f2c52/skills/explaining-codebases/SKILL.md) | `f64dab4`         | Onboarding maps and deep dives into one execution path                |
+| [How](https://github.com/poteto/how/blob/b1ef42969ea7a2bb50aa26c2480274828a0385e7/skills/how/SKILL.md)                                                    | `b1ef429`         | Behavior-first explanations for an engineering audience               |

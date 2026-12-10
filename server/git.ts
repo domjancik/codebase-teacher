@@ -1,0 +1,405 @@
+import { realpath, access } from "node:fs/promises";
+import path from "node:path";
+import { homedir } from "node:os";
+import { createHash } from "node:crypto";
+import { command } from "./process";
+import type {
+  EvidenceRef,
+  LessonTarget,
+  Mode,
+  TargetInput,
+} from "../shared/types";
+export const hash = (s: string | Buffer) =>
+  createHash("sha256").update(s).digest("hex");
+const hex = /^[a-f0-9]{40,64}$/;
+export const git = (cwd: string, ...args: string[]) =>
+  command(
+    "git",
+    [
+      "--no-pager",
+      "--no-optional-locks",
+      "--literal-pathspecs",
+      "-c",
+      "core.fsmonitor=false",
+      "-C",
+      cwd,
+      ...args,
+    ],
+    { timeout: 12000, limit: args[0] === "ls-tree" ? 32_000_000 : 2_000_000 },
+  );
+function remoteId(s: string) {
+  const clean = s.trim().replace(/^([^@/]+)@([^:]+):/, "ssh://$1@$2/");
+  try {
+    const u = new URL(clean);
+    if (!["ssh:", "https:", "http:", "git:"].includes(u.protocol)) return null;
+    return (
+      u.hostname.toLowerCase() +
+      "/" +
+      u.pathname.replace(/^\/|\.git\/?$|\/$/g, "").toLowerCase()
+    );
+  } catch {
+    return null;
+  }
+}
+async function commit(cwd: string, ref: string) {
+  if (ref.startsWith("-") || /[\0\r\n]/.test(ref))
+    throw Error("Invalid Git ref.");
+  try {
+    const sha = (
+      await git(
+        cwd,
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        ref + "^{commit}",
+      )
+    ).trim();
+    if (hex.test(sha)) return sha;
+  } catch {}
+  throw Error(
+    "Missing commit " + ref + ". Fetch it yourself or choose a local ref.",
+  );
+}
+export async function pin(
+  input: TargetInput,
+  mode: Mode,
+  audience: string,
+  lookup = async (repo: string, num: string) =>
+    JSON.parse(
+      await command(
+        "gh",
+        [
+          "api",
+          "--hostname",
+          repo.split("/")[0],
+          "repos/" + repo.split("/").slice(1).join("/") + "/pulls/" + num,
+        ],
+        { timeout: 20000 },
+      ),
+    ),
+): Promise<LessonTarget> {
+  if (!input.checkoutPath) throw Error("Choose a local Git checkout.");
+  let cwd: string;
+  try {
+    cwd = await realpath(input.checkoutPath.replace(/^~(?=\/|$)/, homedir()));
+    cwd = await realpath(
+      (await git(cwd, "rev-parse", "--show-toplevel")).trim(),
+    );
+  } catch {
+    throw Error("Choose an accessible Git working tree.");
+  }
+  const names = (await git(cwd, "remote")).trim().split(/\s+/).filter(Boolean);
+  const remotes = await Promise.all(
+    names.map(async (name) => ({
+      name,
+      id: remoteId(await git(cwd, "remote", "get-url", name)),
+    })),
+  );
+  const origin = remotes.find((r) => r.name === "origin")?.id ?? remotes[0]?.id;
+  let base = input.baseRef,
+    head = input.headRef,
+    pr: string | null = null,
+    repo = origin ?? path.basename(cwd),
+    url = origin ? "https://" + origin : null;
+  if (input.pr) {
+    const value = String(input.pr);
+    let num = "",
+      targetRepo = "";
+    if (/^[1-9]\d*$/.test(value)) {
+      num = value;
+      targetRepo =
+        remotes.find((r) => r.name === "upstream")?.id ?? origin ?? "";
+      if (!targetRepo)
+        throw Error("A PR number needs a matching repository remote.");
+    } else {
+      let u: URL;
+      try {
+        u = new URL(value);
+      } catch {
+        throw Error("Enter a PR URL or a positive PR number.");
+      }
+      const m = u.pathname.match(
+        /^\/(.+?)(?:\/-\/merge_requests|\/pull|\/pull-requests)\/([1-9]\d*)\/?$/,
+      );
+      if (
+        !m ||
+        u.protocol !== "https:" ||
+        u.username ||
+        u.password ||
+        u.search ||
+        u.hash
+      )
+        throw Error("Enter a supported HTTPS pull request URL.");
+      targetRepo = u.hostname.toLowerCase() + "/" + m[1].toLowerCase();
+      num = m[2];
+      pr = u.href;
+    }
+    const match = remotes.some((r) => r.id === targetRepo);
+    if (!match || !base || !head) {
+      let meta;
+      try {
+        meta = await lookup(targetRepo, num);
+      } catch {
+        throw Error(
+          match
+            ? "PR metadata unavailable. Supply explicit local base and head refs."
+            : "PR repository does not match a checkout remote.",
+        );
+      }
+      const baseId = remoteId(meta.base.repo.html_url),
+        headId = remoteId(meta.head.repo?.html_url ?? "");
+      if (
+        baseId !== targetRepo ||
+        (!match && !remotes.some((r) => r.id && r.id === headId))
+      )
+        throw Error("PR repository does not match the checkout or its fork.");
+      base = base || meta.base.sha;
+      head = head || meta.head.sha;
+    }
+    repo = targetRepo;
+    url = "https://" + repo;
+    pr = pr ?? url + "/pull/" + num;
+  }
+  if (!head) throw Error("Choose a head ref for this walkthrough.");
+  const pinned = await commit(cwd, head),
+    baseSha = base ? await commit(cwd, base) : null;
+  let mergeBase: string | null = null;
+  if (baseSha) {
+    try {
+      mergeBase = (await git(cwd, "merge-base", baseSha, pinned)).trim();
+    } catch {
+      throw Error(
+        "No local merge base. Fetch the shared history or choose related refs.",
+      );
+    }
+  }
+  return {
+    input,
+    repo,
+    checkout: cwd,
+    url,
+    pr,
+    base: baseSha,
+    head: pinned,
+    mergeBase,
+    actor: "local operator",
+    audience,
+    mode,
+  };
+}
+const allowed =
+  /\.(?:tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|swift|rb|php|cs|c|cpp|h|sql|sh|md|toml|ya?ml|css|html|vue|svelte)$/i;
+const excluded =
+  /(?:^|\/)(?:\.env|credentials|secrets?|\.git|vendor|node_modules|dist|build)(?:[./_-]|$)|\.min\.|lock\.(?:ya?ml|json)/i;
+export const secret = (s: string) =>
+  (!!process.env.OPENAI_API_KEY && s.includes(process.env.OPENAI_API_KEY)) ||
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-)?[\w-]{18,}|gh[pousr]_[\w]{20,}|github_pat_[\w]{20,}|AKIA[A-Z\d]{16})|(?:api[_-]?key|password|access[_-]?token|client[_-]?secret)\s*[:=]\s*["'][^"'\s]{8,}["']/i.test(
+    s,
+  );
+export async function evidence(
+  target: LessonTarget,
+  query = "",
+): Promise<EvidenceRef[]> {
+  const { checkout, head, mergeBase } = target;
+  const files = (await git(checkout, "ls-tree", "-rz", head))
+    .split("\0")
+    .flatMap((row) => {
+      const m = row.match(/^100(?:644|755) blob ([0-9a-f]+)\t([^\r\n]+)$/);
+      return m && allowed.test(m[2]) && !excluded.test(m[2])
+        ? [{ blob: m[1], file: m[2] }]
+        : [];
+    });
+  const changed = mergeBase
+    ? new Set(
+        (
+          await git(
+            checkout,
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            mergeBase,
+            head,
+            "--",
+          )
+        ).split("\0"),
+      )
+    : new Set<string>();
+  const beforeOnly = new Set<string>();
+  if (mergeBase) {
+    const existing = new Set(files.map((f) => f.file));
+    for (const file of changed) {
+      if (
+        !file ||
+        existing.has(file) ||
+        !allowed.test(file) ||
+        excluded.test(file)
+      )
+        continue;
+      const row = (
+        await git(checkout, "ls-tree", "-z", mergeBase, "--", file)
+      ).match(/^100(?:644|755) blob ([0-9a-f]+)\t/);
+      if (row) {
+        files.push({ blob: row[1], file });
+        beforeOnly.add(file);
+      }
+      if (beforeOnly.size >= 12) break;
+    }
+  }
+  const terms = query
+    .toLowerCase()
+    .split(/[^\w./]+/)
+    .filter((s) => s.length > 2);
+  const identifiers = [
+    ...new Set(
+      query.match(
+        /\b(?:[a-z]+[A-Z]\w*|[A-Za-z]+_[A-Za-z_]\w*|[A-Za-z]+\.[A-Za-z_]\w*)\b/g,
+      ) ?? [],
+    ),
+  ].slice(0, 3);
+  const symbolFiles = new Set<string>();
+  if (identifiers.length) {
+    try {
+      const matches = await git(
+        checkout,
+        "grep",
+        "-I",
+        "-F",
+        "-l",
+        "-z",
+        ...identifiers.flatMap((t) => ["-e", t]),
+        head,
+        "--",
+      );
+      for (const match of matches.split("\0"))
+        if (match.startsWith(head + ":"))
+          symbolFiles.add(match.slice(head.length + 1));
+    } catch {
+      /* No matches or the bounded search budget was exhausted. */
+    }
+  }
+  function score(f: string) {
+    return (
+      (symbolFiles.has(f) ? 60 : 0) +
+      (changed.has(f) ? 30 : 0) +
+      terms.filter((t) => f.toLowerCase().includes(t)).length * 40 +
+      (/test|spec/.test(f) ? 2 : 0) +
+      (/index|main|server|handler/.test(f) ? 5 : 0) -
+      (/\.md$/.test(f) ? 4 : 0)
+    );
+  }
+  const result: EvidenceRef[] = [];
+  function add(
+    file: string,
+    text: string,
+    kind: EvidenceRef["kind"],
+    start: number,
+    end: number,
+    digest: string,
+  ) {
+    if (!text.trim() || secret(text)) return;
+    const id = hash([kind, file, start, end, digest].join("|")).slice(0, 16);
+    const sourceRevision = beforeOnly.has(file) ? mergeBase! : head;
+    const url =
+      target.url && target.repo.startsWith("github.com/")
+        ? target.url +
+          "/blob/" +
+          sourceRevision +
+          "/" +
+          file.split("/").map(encodeURIComponent).join("/") +
+          "#L" +
+          start +
+          "-L" +
+          end
+        : null;
+    result.push({
+      id,
+      kind,
+      path: file,
+      url,
+      start,
+      end,
+      revision: head,
+      anchorRevision: sourceRevision,
+      digest,
+      retrieved: new Date().toISOString(),
+      scope: checkout,
+      text,
+      freshness: "current",
+    });
+  }
+  for (const { file, blob } of files
+    .sort((a, b) => score(b.file) - score(a.file))
+    .slice(0, 12)) {
+    const size = Number((await git(checkout, "cat-file", "-s", blob)).trim());
+    if (size > 250000) continue;
+    const full = await git(checkout, "cat-file", "blob", blob);
+    if (full.includes("\0") || secret(full)) continue;
+    const lines = full.replace(/\n$/, "").split("\n");
+    let start = 1;
+    if (mergeBase && changed.has(file)) {
+      const diff = await git(
+        checkout,
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "-U3",
+        mergeBase,
+        head,
+        "--",
+        file,
+      );
+      const hunks = diff.split(/(?=^@@ )/m).slice(1);
+      for (const hunk of hunks.slice(0, 4)) {
+        const m = hunk.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+        if (!m) continue;
+        if (beforeOnly.has(file)) {
+          const baseSpan = hunk.match(/^@@ -(\d+)(?:,(\d+))?/);
+          if (baseSpan)
+            add(
+              file,
+              hunk.slice(0, 5000),
+              "diff",
+              +baseSpan[1],
+              +baseSpan[1] + Number(baseSpan[2] ?? 1) - 1,
+              hash(hunk),
+            );
+          continue;
+        }
+        if (!Number(m[2] ?? 1)) continue;
+        start = Math.max(1, +m[1]);
+        add(
+          file,
+          hunk.slice(0, 5000),
+          "diff",
+          start,
+          start + Number(m[2] ?? 1) - 1,
+          hash(hunk),
+        );
+      }
+    }
+    if (beforeOnly.has(file)) continue;
+    const hit = terms.length
+      ? lines.findIndex((l) => terms.some((t) => l.toLowerCase().includes(t)))
+      : -1;
+    if (hit >= 0) start = Math.max(1, hit - 8);
+    const excerpt = lines.slice(start - 1, start + 64);
+    add(
+      file,
+      excerpt.join("\n").slice(0, 6500),
+      /test|spec/.test(file) ? "test" : "code",
+      start,
+      start + excerpt.join("\n").slice(0, 6500).split("\n").length - 1,
+      blob,
+    );
+  }
+  return result;
+}
+export async function verifyAccess(t: LessonTarget) {
+  await access(t.checkout);
+  await commit(t.checkout, t.head);
+  if (t.mergeBase) await commit(t.checkout, t.mergeBase);
+}

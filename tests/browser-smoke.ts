@@ -1,0 +1,170 @@
+// Operator-invoked live smoke. Uses a disposable checkout and a synthetic microphone.
+import { chromium } from "@playwright/test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fixture } from "./fixture";
+const temp = mkdtempSync(path.join(tmpdir(), "teacher-browser-")),
+  f = fixture(),
+  port = 45291,
+  url = "http://127.0.0.1:" + port;
+const configPath = path.join(temp, "config.json");
+writeFileSync(
+  configPath,
+  JSON.stringify({
+    unblocked: { serverName: "teacher-fixture-no-external-context" },
+  }),
+);
+const proc = spawn(process.execPath, ["--import", "tsx", "server/index.ts"], {
+  env: {
+    ...process.env,
+    PORT: String(port),
+    TEACHER_DATA_DIR: temp,
+    TEACHER_CONFIG: configPath,
+  },
+  stdio: "ignore",
+});
+let browser;
+try {
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch(url + "/api/config")).ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  browser = await chromium.launch({
+    channel: process.env.CHROME_CHANNEL || "chrome",
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+      "--autoplay-policy=no-user-gesture-required",
+      ...(process.env.MIC_WAV
+        ? ["--use-file-for-fake-audio-capture=" + process.env.MIC_WAV]
+        : []),
+    ],
+  });
+  const ctx = await browser.newContext({
+      permissions: ["microphone"],
+      viewport: { width: 1360, height: 900 },
+    }),
+    p = await ctx.newPage();
+  p.on("pageerror", (e) => console.log("Browser error:", e.message));
+  await p.addInitScript(() => {
+    const create = RTCPeerConnection.prototype.createDataChannel;
+    RTCPeerConnection.prototype.createDataChannel = function (...args) {
+      const channel = create.apply(this, args);
+      channel.addEventListener("message", ({ data }) => {
+        const event = JSON.parse(data);
+        if (
+          event.type === "session.delegation.created" &&
+          event.delegation?.target === "client"
+        )
+          document.documentElement.dataset.clientDelegation = "received";
+      });
+      return channel;
+    };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      this.addEventListener(
+        "pause",
+        () => {
+          document.documentElement.dataset.playerPaused = "true";
+        },
+        { once: true },
+      );
+      return play.call(this);
+    };
+  });
+  await p.goto(url);
+  await p.getByRole("heading", { name: "Choose your target." }).waitFor();
+  await p.getByLabel("Local checkout").fill(f.dir);
+  await p.getByRole("button", { name: "Explicit Git refs" }).click();
+  await p.getByLabel("Base ref").fill(f.base);
+  await p.getByLabel("Head ref").fill("HEAD");
+  await p.getByRole("button", { name: /Teach-back Test/ }).click();
+  await p.getByRole("button", { name: "Start lesson" }).click();
+  await p
+    .getByText(/Describe dispatch in your own words/)
+    .first()
+    .waitFor();
+  console.log("Pinned target and proactive teach-back verified");
+  await p.getByTitle("Connect microphone").click();
+  await p
+    .getByText("Speaking", { exact: true })
+    .first()
+    .waitFor({ timeout: 45000 });
+  console.log("WebRTC and proactive clip playback verified");
+
+  if (process.env.MIC_WAV) {
+    await p.getByLabel("Hands-free").check();
+    await p.waitForFunction(
+      () =>
+        (
+          (document.querySelector(".composer textarea") as HTMLTextAreaElement)
+            ?.value || ""
+        ).trim().length > 10,
+      {},
+      { timeout: 35000 },
+    );
+    await p.waitForFunction(
+      () => document.documentElement.dataset.playerPaused === "true",
+    );
+    if (process.env.EXPECT_DELEGATION === "1") {
+      await p.waitForFunction(
+        () => document.documentElement.dataset.clientDelegation === "received",
+        {},
+        { timeout: 35000 },
+      );
+      console.log("Provider client-delegation event verified");
+    }
+    if (await p.locator(".message.learner").count())
+      throw Error("A partial transcript was submitted.");
+    await p.getByLabel("Hands-free").uncheck();
+    console.log("Synthetic microphone transcript and interruption verified");
+  }
+  if (!process.env.EXPECT_DELEGATION)
+    await p.getByTitle("Disconnect microphone").click();
+  await p
+    .getByLabel("Message to teacher")
+    .fill("The handler waits until the worker writes the record.");
+  await p.getByLabel("Message to teacher").press("Enter");
+  await p.waitForFunction(
+    () => document.querySelectorAll(".message.teacher").length >= 2,
+    {},
+    { timeout: 170000 },
+  );
+  const state = await p.evaluate(
+    async () =>
+      await (
+        await fetch("/api/lessons/" + localStorage.getItem("teacher.lesson"))
+      ).json(),
+  );
+  console.log(
+    JSON.stringify({
+      state: state.state,
+      scene: state.board[0]?.type,
+      assessment: state.messages.at(-1).assessments,
+      feedback: state.messages.at(-1).text,
+    }),
+  );
+  if (
+    state.state === "error" ||
+    !state.board.length ||
+    !state.messages
+      .at(-1)
+      .assessments?.some(
+        (a: any) => a.status === "conflicting" && a.evidence.length,
+      )
+  )
+    throw Error("Missing sourced correction.");
+  await p.reload();
+  await p.getByRole("button", { name: "Lesson recap" }).click();
+  await p.getByLabel("Agreed model").waitFor();
+  console.log("Resume and recap verified");
+} finally {
+  await browser?.close();
+  proc.kill();
+  rmSync(temp, { recursive: true, force: true });
+  rmSync(f.dir, { recursive: true, force: true });
+}

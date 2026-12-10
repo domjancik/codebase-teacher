@@ -1,0 +1,527 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  chmodSync,
+  readFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fixture } from "./fixture";
+import type { Output, TeachingRunner } from "../server/runner";
+import type { Lesson } from "../shared/types";
+const temp = mkdtempSync(path.join(tmpdir(), "teacher-tests-"));
+process.env.TEACHER_DATA_DIR = temp;
+process.env.TEACHER_CONFIG = path.join(temp, "no-overrides.json");
+const { config, workerEnv } = await import("../server/config");
+const { pin, evidence } = await import("../server/git");
+const { parseResult, runner } = await import("../server/runner");
+const {
+  newLesson,
+  publicState,
+  validate,
+  refresh,
+  authorize,
+  exportCard,
+  addScene,
+  startTurn,
+  switchProvider,
+  cancel,
+  events,
+} = await import("../server/lesson");
+const { load, save } = await import("../server/store");
+const f = fixture();
+after(() => {
+  rmSync(f.dir, { recursive: true, force: true });
+  rmSync(temp, { recursive: true, force: true });
+});
+config.runner.codexBin = path.join(temp, "no-codex");
+config.runner.claudeBin = path.join(temp, "no-claude");
+const l = await newLesson(f.input, "Teach-back", "codex", "Developer");
+const ref = l.evidence.find(
+  (e) => e.kind === "code" && e.path === "src/handler.ts",
+)!;
+const workerRef = l.evidence.find(
+  (e) => e.kind === "code" && e.path === "src/worker.ts",
+)!;
+const expected = {
+  text: "The handler returns 202 after enqueue.",
+  kind: "implemented" as const,
+  evidence: [ref.id],
+};
+const out: Output = {
+  edges: [],
+  scenarios: [],
+  claims: [expected],
+  assessments: [],
+  question: "What would the caller observe if the worker paused?",
+  scene: "timeline",
+  title: "Caller boundary",
+  goal: "Accept a job",
+  owners: ["Handler"],
+  invariants: ["Acknowledge after enqueue"],
+  unknowns: [],
+  next: "prediction",
+};
+const clone = (): Lesson => structuredClone(l);
+const check = (v: Output, lesson = clone()) => validate(lesson, v, "answer");
+const waitEvent = (id: string, type: string) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      events.off(id, done);
+      reject(Error("Event timeout"));
+    }, 12000);
+    const done = (e: { type: string }) => {
+      if (e.type === type) {
+        clearTimeout(timer);
+        events.off(id, done);
+        resolve();
+      }
+    };
+    events.on(id, done);
+  });
+test("unset target boots and reports a picker error at resolution", async () => {
+  assert.equal(config.target.checkoutPath, null);
+  await assert.rejects(pin(config.target, "Explain", "Dev"), /Choose a local/);
+  assert.equal(workerEnv().OPENAI_API_KEY, undefined);
+});
+test("head-only pins the Git object and ignores a dirty worktree", async () => {
+  const dirty = path.join(f.dir, "src/handler.ts"),
+    saved = readFileSync(dirty);
+  try {
+    writeFileSync(dirty, "uncommitted secret text");
+    const t = await pin({ ...f.input, baseRef: null }, "Explain", "Dev");
+    assert.equal(t.head, f.head);
+    assert.equal(t.mergeBase, null);
+    assert.ok(
+      (await evidence(t)).some((e) => e.text.includes("queue.enqueue")),
+    );
+    assert.equal(readFileSync(dirty, "utf8"), "uncommitted secret text");
+  } finally {
+    writeFileSync(dirty, saved);
+  }
+});
+test("resolves PR numbers, URLs, fork heads and rejects a mismatched identity", async () => {
+  const meta = async (repo: string, n: string) => {
+    assert.equal(n, "17");
+    return {
+      base: { repo: { html_url: "https://" + repo }, sha: f.base },
+      head: {
+        repo: { html_url: "https://github.com/fixture/dispatch" },
+        sha: f.head,
+      },
+    };
+  };
+  for (const pr of [
+    17,
+    "https://github.com/fixture/dispatch/pull/17",
+    "https://github.com/upstream/dispatch/pull/17",
+  ]) {
+    const target = await pin(
+      { ...f.input, pr, baseRef: null, headRef: null },
+      "Explain",
+      "Dev",
+      meta,
+    );
+    assert.equal(target.mergeBase, f.base);
+    assert.equal(target.head, f.head);
+    assert.match(target.pr!, /pull\/17$/);
+  }
+  await assert.rejects(
+    pin(
+      { ...f.input, pr: "https://github.com/other/project/pull/17" },
+      "Explain",
+      "Dev",
+      async () => ({
+        base: { repo: { html_url: "https://github.com/other/project" } },
+        head: { repo: { html_url: "https://github.com/other/fork" } },
+      }),
+    ),
+    /match/,
+  );
+  await assert.rejects(
+    pin({ ...f.input, pr: "-1" }, "Explain", "Dev"),
+    /positive/,
+  );
+});
+test("explicit refs work offline and missing objects identify the required ref", async () => {
+  const target = await pin(
+    { ...f.input, pr: "https://github.com/fixture/dispatch/pull/2" },
+    "Explain",
+    "Dev",
+    async () => {
+      throw Error("must not query");
+    },
+  );
+  assert.equal(target.head, f.head);
+  await assert.rejects(
+    pin({ ...f.input, headRef: "absent-tip" }, "Explain", "Dev"),
+    /Missing commit absent-tip/,
+  );
+});
+test("teach-back hides code and private model until an accepted turn", () => {
+  assert.deepEqual(publicState(l).evidence, []);
+  assert.equal("model" in publicState(l), false);
+  assert.match(l.messages[0].text, /in your own words/);
+});
+test("reviewed teach-back fixtures: accurate, paraphrased, wrong, ambiguous and unresolved", async (t) => {
+  type Case = {
+    answer: string;
+    status: "supported" | "incomplete" | "conflicting" | "not verifiable";
+    feedback: string;
+    ref?: string;
+    quote?: string;
+    clarify?: boolean;
+  };
+  const cases: Case[] = [
+    {
+      answer: "It returns 202 after enqueue succeeds.",
+      status: "supported",
+      feedback: "You identified the return boundary.",
+      ref: ref.id,
+    },
+    {
+      answer:
+        "The caller gets an acceptance receipt once the queue takes the task.",
+      status: "supported",
+      feedback:
+        "Your handoff explanation captures the caller-visible behavior.",
+      ref: ref.id,
+    },
+    {
+      answer: "The worker owns the write.",
+      status: "supported",
+      feedback: "The worker awaits the storage write.",
+      ref: workerRef.id,
+    },
+    {
+      answer: "The handler waits for the worker write.",
+      status: "conflicting",
+      feedback: "The handler returns after enqueue.",
+      ref: ref.id,
+      quote: "await queue.enqueue(job);",
+    },
+    {
+      answer: "It still returns 200.",
+      status: "conflicting",
+      feedback: "The pinned handler returns 202.",
+      ref: ref.id,
+      quote: "return { status: 202 };",
+    },
+    {
+      answer: "A worker pause prevents a response even if enqueue resolves.",
+      status: "conflicting",
+      feedback: "Successful enqueue reaches the return statement.",
+      ref: ref.id,
+      quote: "return { status: 202 };",
+    },
+    {
+      answer: "It is asynchronous.",
+      status: "incomplete",
+      feedback: "Specify which operation the handler awaits.",
+      ref: ref.id,
+    },
+    {
+      answer: "The worker does something later.",
+      status: "incomplete",
+      feedback: "Identify the worker-owned operation.",
+      ref: workerRef.id,
+    },
+    {
+      answer: "The cash takes it.",
+      status: "not verifiable",
+      feedback: "Which symbol did you mean by cash?",
+      clarify: true,
+    },
+    {
+      answer: "The team did it to reduce cost.",
+      status: "not verifiable",
+      feedback: "The design rationale needs a team source.",
+    },
+    {
+      answer: "Retries always happen in production.",
+      status: "not verifiable",
+      feedback: "The bundle has no production observation or retry policy.",
+    },
+    {
+      answer: "The ticket promises synchronous completion.",
+      status: "not verifiable",
+      feedback: "The stated intent and the return path need reconciliation.",
+    },
+  ];
+  for (const c of cases)
+    await t.test(c.answer, () => {
+      const assessment = {
+        status: c.status,
+        feedback: c.feedback,
+        evidence: c.ref ? [c.ref] : [],
+        quote: c.quote ?? "",
+      };
+      const v: Output = {
+        ...out,
+        claims: c.clarify ? [] : out.claims,
+        assessments: [assessment],
+        next: c.clarify ? "clarify" : c.ref ? "prediction" : "open",
+        question: c.clarify ? "Which symbol did you mean?" : out.question,
+      };
+      const accepted = check(v);
+      assert.equal(accepted.assessments[0].status, c.status);
+      if (c.status === "conflicting") {
+        assert.ok(accepted.assessments[0].evidence.length);
+        assert.ok(ref.text.includes(c.quote!));
+      }
+      if (c.clarify) assert.equal(accepted.board, null);
+    });
+});
+test("rejects unsupported corrections, stale sources, an unknown reference, and incorrect quotations", () => {
+  const correction = {
+    status: "conflicting" as const,
+    feedback: "Handler returns after enqueue.",
+    quote: "await queue.enqueue(job);",
+    evidence: [ref.id],
+  };
+  for (const a of [
+    { ...correction, evidence: [] },
+    { ...correction, evidence: ["absent"] },
+    { ...correction, quote: "invented code" },
+  ])
+    assert.throws(() => check({ ...out, assessments: [a] }));
+  for (const freshness of ["stale", "unverified"] as const) {
+    const x = clone();
+    x.evidence.find((e) => e.id === ref.id)!.freshness = freshness;
+    assert.throws(
+      () => check({ ...out, assessments: [correction] }, x),
+      /unverified/,
+    );
+  }
+  const x = clone();
+  x.evidence.find((e) => e.id === ref.id)!.revision = "wrong";
+  assert.throws(() => check(out, x));
+  assert.throws(
+    () => check({ ...out, assessments: [correction, correction] }),
+    /one correction/,
+  );
+  assert.throws(
+    () =>
+      check({
+        ...out,
+        claims: [{ ...expected, kind: "unresolved" }],
+        assessments: [correction],
+      }),
+    /unambiguous/,
+  );
+});
+test("explain enforces quiz opt out and contextual evidence cannot establish implementation", () => {
+  const x = clone();
+  x.target.mode = "Explain";
+  assert.throws(() => check(out, x), /quiz/);
+  x.evidence.find((e) => e.id === ref.id)!.kind = "context";
+  assert.throws(() => check({ ...out, question: "" }, x), /pinned Git/);
+});
+test("versioned scene hits, reanchors on unrelated revisions, and invalidates changed dependencies", async () => {
+  const x = clone(),
+    scene = check(out, x).board!;
+  addScene(x, scene);
+  assert.equal(x.metrics.misses, 1);
+  addScene(x, scene);
+  assert.equal(x.metrics.hits, 1);
+  writeFileSync(path.join(f.dir, "notes.md"), "Unrelated edit");
+  f.git("add", "notes.md");
+  f.git("commit", "-qm", "Unrelated edit");
+  const updated = await refresh(l.id);
+  assert.equal(updated.target.head, f.head);
+  assert.notEqual(updated.latest, null);
+  const next = await newLesson(f.input, "Teach-back", "codex", "Dev");
+  addScene(next, { ...scene, revision: next.target.head });
+  assert.equal(next.metrics.hits, 1);
+  assert.equal(next.board[0].revision, next.target.head);
+  next.evidence.find((e) => e.id === ref.id)!.digest = "different-blob";
+  addScene(next, { ...scene, revision: next.target.head });
+  assert.equal(next.metrics.misses, 1);
+});
+test("export includes sources and open decisions and excludes transcript; restricted scope fails closed", async () => {
+  const x = clone();
+  x.messages.push({
+    id: "p",
+    role: "learner",
+    time: 0,
+    text: "private learner answer",
+    evidence: [],
+  });
+  x.card.recap = expected.text;
+  x.card.sources = [ref.id];
+  const card = await exportCard(x);
+  assert.equal(card.sources[0].revision, f.head);
+  assert.doesNotMatch(JSON.stringify(card), /private learner answer/);
+  x.evidence[0].kind = "context";
+  await assert.rejects(exportCard(x), /restricted/);
+  x.evidence[0].retrieved = "2000-01-01";
+  await assert.rejects(authorize(x));
+  x.target.checkout = "/absent/checkout";
+  await assert.rejects(exportCard(x));
+});
+test("both adapters normalize structured stdout and cancel the spawned process", async (t) => {
+  for (const p of ["codex", "claude"] as const)
+    await t.test(p, async () => {
+      const file = path.join(temp, "mock-" + p),
+        raw =
+          p === "codex"
+            ? JSON.stringify({
+                type: "item.completed",
+                item: { type: "agent_message", text: JSON.stringify(out) },
+              })
+            : JSON.stringify({ structured_output: out });
+      const write = (s: string) => {
+        writeFileSync(file, "#!/usr/bin/env node\n" + s);
+        chmodSync(file, 0o700);
+      };
+      write(
+        'if(process.env.OPENAI_API_KEY) process.exit(2); process.stdin.resume(); process.stdin.on("end",()=>console.log(' +
+          JSON.stringify(raw) +
+          "));",
+      );
+      const adapter = runner(p, file),
+        res = [];
+      for await (const e of adapter.run(
+        { prompt: "Synthetic" },
+        new AbortController().signal,
+      ))
+        res.push(e);
+      assert.equal(res.at(-1)?.type, "completed");
+      assert.throws(() => parseResult(p, "invalid json"));
+      write("process.stdin.resume();setInterval(()=>{},5000);");
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 100);
+      const ev = [];
+      for await (const e of adapter.run(
+        { prompt: "Cancel" },
+        controller.signal,
+      ))
+        ev.push(e);
+      assert.equal(ev.at(-1)?.type, "cancelled");
+    });
+});
+test("schema failure supports retry; provider switch excludes late completion and preserves transcript", async () => {
+  const x = await newLesson(f.input, "Teach-back", "codex", "Dev");
+  const fails: TeachingRunner = {
+    async *run() {
+      yield {
+        type: "failed",
+        reason: "Invalid structured reply. Retry this turn.",
+      };
+    },
+  };
+  const failed = waitEvent(x.id, "failed");
+  startTurn(x.id, "I think it waits.", "answer", fails);
+  await failed;
+  assert.equal(load(x.id).state, "error");
+  const adapter: TeachingRunner = {
+    async *run() {
+      yield { type: "completed", value: out };
+    },
+  };
+  const finished = waitEvent(x.id, "completed");
+  startTurn(x.id, "", "retry", adapter);
+  await finished;
+  assert.ok(load(x.id).board.length);
+  let go!: () => void, entered!: () => void;
+  const gate = new Promise<void>((r) => {
+      go = r;
+    }),
+    ready = new Promise<void>((r) => {
+      entered = r;
+    });
+  const late: TeachingRunner = {
+    async *run() {
+      entered();
+      await gate;
+      yield {
+        type: "completed",
+        value: { ...out, question: "Discard this late reply?" },
+      };
+    },
+  };
+  startTurn(x.id, "Check again", "answer", late);
+  await ready;
+  switchProvider(x.id, "claude");
+  const before = load(x.id);
+  go();
+  await new Promise((r) => setTimeout(r, 20));
+  const after = load(x.id);
+  assert.deepEqual(after.messages, before.messages);
+  assert.equal(after.provider, "claude");
+  assert.deepEqual(after.board, before.board);
+  const cancelled = waitEvent(x.id, "cancelled");
+  startTurn(x.id, "New research", "research", late);
+  cancel(x.id);
+  await cancelled;
+  assert.equal(load(x.id).active, null);
+});
+test("discovers real MCP schemas on the selected connection and performs both allowed reads", async () => {
+  const { contextQuery } = await import("../server/context");
+  const file = path.join(temp, "mock-retrieval-cli"),
+    cli = config.runner.codexBin,
+    via = config.unblocked.via;
+  const record = {
+    enabled: true,
+    transport: {
+      type: "stdio",
+      command: process.execPath,
+      args: [path.resolve("tests/mcp-fixture.mjs")],
+    },
+  };
+  writeFileSync(
+    file,
+    "#!/usr/bin/env node\nconsole.log(" +
+      JSON.stringify(JSON.stringify(record)) +
+      ");",
+  );
+  chmodSync(file, 0o700);
+  config.runner.codexBin = file;
+  config.unblocked.via = "codex";
+  try {
+    const signal = new AbortController().signal;
+    const found = await contextQuery(
+      "claude",
+      "What intent is documented?",
+      null,
+      signal,
+    );
+    assert.equal(found[0].scope, "mcp:codex:unblocked");
+    assert.equal(found[0].revision, null);
+    assert.equal(found[0].kind, "context");
+    const again = await contextQuery("claude", "", found[0].url, signal);
+    assert.equal(again[0].digest, found[0].digest);
+    const lesson = clone();
+    lesson.id = crypto.randomUUID();
+    lesson.evidence.push(found[0]);
+    save(lesson);
+    await authorize(lesson, true);
+    assert.ok(load(lesson.id).evidence.some((e) => e.scope === found[0].scope));
+    await assert.rejects(exportCard(lesson), /restricted/);
+  } finally {
+    config.runner.codexBin = cli;
+    config.unblocked.via = via;
+  }
+});
+test("deleted files cite the base blob and never appear as head code", async () => {
+  const repo = fixture();
+  try {
+    repo.git("rm", "src/worker.ts");
+    repo.git("commit", "-qm", "Remove worker");
+    const target = await pin(
+        { ...repo.input, baseRef: repo.head },
+        "Explain",
+        "Developer",
+      ),
+      refs = await evidence(target);
+    const removed = refs.find((e) => e.path === "src/worker.ts");
+    assert.equal(removed?.kind, "diff");
+    assert.equal(removed?.anchorRevision, repo.head);
+    assert.ok(removed?.url?.includes(repo.head));
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+  }
+});

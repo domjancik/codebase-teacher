@@ -1,0 +1,829 @@
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Activity,
+  ArrowUp,
+  AudioLines,
+  Check,
+  CircleHelp,
+  ClosedCaption,
+  FileText,
+  FolderGit2,
+  GitBranch,
+  History,
+  Layers3,
+  LockKeyhole,
+  MessageSquare,
+  Mic,
+  MicOff,
+  PanelRight,
+  Plus,
+  RefreshCw,
+  Square,
+  Terminal,
+  X,
+} from "lucide-react";
+import type { Lesson, TargetInput, Provider } from "../shared/types";
+import { request } from "./api";
+import { Target } from "./Target";
+import { Board } from "./Board";
+import { LessonVoice } from "./voice";
+import "./style.css";
+type Panel = "history" | "diagnostics" | "recap" | null;
+const empty: TargetInput = {
+  checkoutPath: null,
+  pr: null,
+  baseRef: null,
+  headRef: null,
+};
+function Avatar({ busy = false }: { busy?: boolean }) {
+  return (
+    <span className={"avatar " + (busy ? "busy" : "")} aria-hidden="true">
+      <i />
+      <b />
+      <em />
+    </span>
+  );
+}
+function App() {
+  const [ready, setReady] = useState(false);
+  const [l, setLesson] = useState<Lesson | null>(null),
+    [initial, setInitial] = useState(empty),
+    [provider, setP] = useState<Provider>("codex"),
+    [hasVoice, setHasVoice] = useState(false),
+    [setup, setSetup] = useState(true),
+    [tab, setTab] = useState("board"),
+    [panel, setPanel] = useState<Panel>(null),
+    [dialog, setDialog] = useState<any>(null),
+    [recap, setRecap] = useState(""),
+    [decisions, setDecisions] = useState(""),
+    [recapVersion, setRV] = useState(0),
+    [err, setErr] = useState(""),
+    [draft, setDraft] = useState(""),
+    [voiceStatus, setVS] = useState(""),
+    [hands, setHands] = useState(false),
+    [revises, setRevises] = useState(""),
+    [caption, setCaption] = useState(""),
+    [captions, setCaptions] = useState(true),
+    [level, setLevel] = useState(0),
+    [width, setWidth] = useState(28);
+  const current = useRef<Lesson | null>(null),
+    voice = useRef<LessonVoice | null>(null),
+    spoken = useRef(""),
+    epoch = useRef(0),
+    end = useRef<HTMLDivElement>(null),
+    composer = useRef<HTMLTextAreaElement>(null);
+  function update(next: Lesson) {
+    current.current = next;
+    setLesson(next);
+    setP(next.provider);
+  }
+  function disconnect() {
+    voice.current?.close();
+    voice.current = null;
+    setVS("");
+    setHands(false);
+    setLevel(0);
+  }
+  function enter(next: Lesson) {
+    disconnect();
+    epoch.current++;
+    update(next);
+    localStorage.setItem("teacher.lesson", next.id);
+    setSetup(false);
+    setTab(next.target.mode === "Explain" ? "board" : "chat");
+    setPanel(null);
+    setErr("");
+    setRevises("");
+    setDraft("");
+    setCaption("");
+    spoken.current = "";
+  }
+  useEffect(() => {
+    void (async () => {
+      try {
+        const c = await request("config");
+        setInitial(c.target);
+        setP(c.provider);
+        setHasVoice(c.voice);
+        const id = localStorage.getItem("teacher.lesson");
+        if (id) enter(await request("lessons/" + id + "/open"));
+      } catch (e) {
+        setErr((e as Error).message);
+      } finally {
+        setReady(true);
+      }
+    })();
+    return () => disconnect();
+  }, []);
+  useEffect(() => {
+    if (!l || setup) return;
+    const id = l.id,
+      es = new EventSource("/api/lessons/" + id + "/events");
+    es.onmessage = async (event) => {
+      const ev = JSON.parse(event.data),
+        v = epoch.current;
+      try {
+        const n: Lesson = await request("lessons/" + id);
+        if (
+          v !== epoch.current ||
+          id !== current.current?.id ||
+          n.seq < (current.current?.seq ?? 0)
+        )
+          return;
+        update(n);
+        if (
+          ev.type === "completed" &&
+          voice.current &&
+          !n.active &&
+          n.messages.at(-1)?.id === ev.turnId &&
+          spoken.current !== ev.turnId
+        ) {
+          spoken.current = ev.turnId;
+          requestAnimationFrame(() => {
+            if (current.current?.seq === n.seq)
+              void voice.current
+                ?.speak(ev.turnId)
+                .catch(() => setVS("Speech unavailable"));
+          });
+        }
+      } catch (e) {
+        if (v === epoch.current) {
+          setErr((e as Error).message);
+          disconnect();
+          current.current = null;
+          setLesson(null);
+          setSetup(true);
+        }
+      }
+    };
+    return () => es.close();
+  }, [l?.id, setup]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [l?.messages.length]);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setPanel(null);
+        if (voice.current) voice.current.stopSpeech();
+      }
+      if (e.code === "Space" && e.altKey && voice.current && !e.repeat) {
+        e.preventDefault();
+        voice.current.listen(e.type === "keydown");
+      }
+    }
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", key);
+    };
+  }, []);
+  const path = (suffix: string) => "lessons/" + l?.id + "/" + suffix;
+  async function act(fn: () => Promise<unknown>) {
+    setErr("");
+    try {
+      await fn();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+  async function command(action: string, text = "") {
+    if (!l) return;
+    voice.current?.stopSpeech();
+    await request(path("turn"), {
+      text,
+      action,
+      revises: action === "answer" ? revises || undefined : undefined,
+    });
+    setRevises("");
+    setDraft("");
+    setCaption("");
+  }
+  function submit() {
+    if (!draft.trim() || setup) return;
+    void act(() => command("answer", draft.trim()));
+  }
+  async function openPanel(p: Panel) {
+    setPanel(p);
+    setDialog(null);
+    setErr("");
+    if (p === "history") setDialog(await request("lessons"));
+    if (p === "diagnostics")
+      setDialog(await request("diagnostics?provider=" + provider));
+    if (p === "recap" && l) {
+      setRecap(l.card.recap);
+      setDecisions(l.card.decisions.join("\n"));
+      setRV(l.card.version);
+    }
+  }
+  function target() {
+    disconnect();
+    if (l?.active) void request(path("cancel"), {});
+    epoch.current++;
+    setSetup(true);
+    setTab("board");
+  }
+  async function toggleVoice() {
+    if (voice.current) {
+      disconnect();
+      return;
+    }
+    if (!l) return;
+    setVS("Connecting…");
+    const session = new LessonVoice(
+      l.id,
+      (s) => {
+        setDraft((d) => d + s);
+        setCaption((c) => c + s);
+      },
+      setVS,
+      () => {
+        const a = current.current;
+        if (a?.active)
+          void request("lessons/" + a.id + "/cancel", {}).catch(() => {});
+      },
+      (v) => setLevel(Math.min(1, v * 5)),
+    );
+    voice.current = session;
+    try {
+      await session.open();
+      const m = current.current?.messages.at(-1);
+      if (voice.current === session && m?.role === "teacher") {
+        spoken.current = m.id;
+        await session.speak(m.id);
+      }
+    } catch (e) {
+      disconnect();
+      throw e;
+    }
+  }
+  const active = !!l && !setup,
+    working = active && !!l.active;
+  return (
+    <div
+      className="app"
+      style={{ "--rail": width + "%", "--level": level } as React.CSSProperties}
+    >
+      <header className="top">
+        <div className="brand">
+          <span>
+            <Layers3 size={22} />
+          </span>
+          Codebase <strong>Teacher</strong>
+        </div>
+        <span className="headerLine" />
+        <span className="workspace">Workspace</span>
+        <nav>
+          <button onClick={() => act(() => openPanel("history"))}>
+            <History size={15} />
+            <span>Lesson history</span>
+          </button>
+          <button
+            title="Diagnostics"
+            onClick={() => act(() => openPanel("diagnostics"))}
+          >
+            <Activity size={16} />
+            <span>Diagnostics</span>
+          </button>
+        </nav>
+      </header>
+      <div className="mobiletabs">
+        <button
+          className={tab === "chat" ? "active" : ""}
+          onClick={() => setTab("chat")}
+        >
+          <MessageSquare />
+          Conversation
+        </button>
+        <button
+          className={tab === "board" ? "active" : ""}
+          onClick={() => setTab("board")}
+        >
+          <PanelRight />
+          Board
+        </button>
+      </div>
+      <main className={"split mobile-" + tab}>
+        <aside className="rail">
+          <div className="railTop">
+            <div className="kicker">
+              <MessageSquare size={14} />
+              CONVERSATION
+            </div>
+            <span className="private">
+              <LockKeyhole size={11} />
+              Private
+            </span>
+          </div>
+          <div className="teacher">
+            <Avatar busy={!!working || voiceStatus === "Speaking"} />
+            <div>
+              <strong>Codebase Teacher</strong>
+              <small>
+                <i className="dot" />
+                {voiceStatus ||
+                  (working ? "Reading sources" : active ? "Ready" : "Standby")}
+              </small>
+            </div>
+          </div>
+          <div className="conversation" aria-live="polite">
+            {!active ? (
+              <div className="hello">
+                <small>TEACHER</small>
+                <p>
+                  Choose a checkout and a teaching mode to begin. We’ll use the
+                  pinned source as our reference.
+                </p>
+              </div>
+            ) : (
+              l.messages.map((m) => (
+                <article className={"message " + m.role} key={m.id}>
+                  <small>
+                    {m.role === "teacher" ? "TEACHER" : "YOU"}
+                    {m.superseded ? " · SUPERSEDED" : ""}
+                  </small>
+                  <p>{m.text}</p>
+                  {m.evidence.length > 0 && (
+                    <details>
+                      <summary>
+                        {m.evidence.length} source
+                        {m.evidence.length === 1 ? "" : "s"}
+                      </summary>
+                      {m.evidence.map((id) => {
+                        const e = l.evidence.find((x) => x.id === id);
+                        return (
+                          e && (
+                            <div key={id}>
+                              {e.url ? (
+                                <a
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  href={e.url}
+                                >
+                                  {e.path} · L{e.start}
+                                </a>
+                              ) : (
+                                <code>
+                                  {e.path} · L{e.start}
+                                </code>
+                              )}
+                            </div>
+                          )
+                        );
+                      })}
+                    </details>
+                  )}
+                  {!m.superseded &&
+                    m.id ===
+                      l.messages
+                        .filter((x) => x.role === "learner" && !x.superseded)
+                        .at(-1)?.id && (
+                      <button
+                        className="editReply"
+                        onClick={() => {
+                          setDraft(m.text);
+                          setRevises(m.id);
+                          composer.current?.focus();
+                        }}
+                      >
+                        Revise answer
+                      </button>
+                    )}
+                </article>
+              ))
+            )}
+            {working && <p className="thinking">Reading pinned evidence…</p>}
+            <div ref={end} />
+          </div>
+          <div className="composeArea">
+            {active && l.target.mode !== "Explain" && (
+              <div className="actions">
+                {[
+                  ["skip", "Skip"],
+                  ["hint", "Give me a hint"],
+                  ["explain", "Explain it first"],
+                ].map(([a, b]) => (
+                  <button key={a} onClick={() => act(() => command(a))}>
+                    {b}
+                  </button>
+                ))}
+              </div>
+            )}
+            {active && l.state === "error" && (
+              <button onClick={() => act(() => command("retry"))}>
+                Retry turn
+              </button>
+            )}
+            <div className="composer">
+              <textarea
+                ref={composer}
+                aria-label="Message to teacher"
+                disabled={!active}
+                placeholder={
+                  active ? "Ask your teacher…" : "Start a lesson to chat…"
+                }
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+              <div className="composeTools">
+                <button
+                  title={
+                    voiceStatus ? "Disconnect microphone" : "Connect microphone"
+                  }
+                  disabled={!active || !hasVoice}
+                  onClick={() => act(toggleVoice)}
+                >
+                  {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
+                </button>
+                {voiceStatus && (
+                  <button
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      voice.current?.listen(true);
+                    }}
+                    onPointerUp={() => voice.current?.listen(hands)}
+                    onPointerCancel={() => voice.current?.listen(false)}
+                    title="Alt+Space"
+                  >
+                    Hold to talk
+                  </button>
+                )}
+                <button
+                  className="send"
+                  aria-label={working ? "Stop turn" : "Send message"}
+                  disabled={!active || (!working && !draft.trim())}
+                  onClick={() =>
+                    working
+                      ? act(async () => {
+                          voice.current?.stopSpeech();
+                          await request(path("cancel"), {});
+                        })
+                      : submit()
+                  }
+                >
+                  {working ? <Square size={13} /> : <ArrowUp size={16} />}
+                </button>
+              </div>
+            </div>
+            {voiceStatus && (
+              <div className="voiceTools">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={hands}
+                    onChange={(e) => {
+                      setHands(e.target.checked);
+                      voice.current?.listen(e.target.checked);
+                    }}
+                  />{" "}
+                  Hands-free
+                </label>
+                <button
+                  onClick={() => setCaptions(!captions)}
+                  aria-pressed={captions}
+                >
+                  <ClosedCaption size={14} />
+                  Captions
+                </button>
+              </div>
+            )}
+            <div className="runner">
+              <Terminal size={14} />
+              <label htmlFor="provider">Runner</label>
+              <select
+                id="provider"
+                value={provider}
+                onChange={(e) => {
+                  const p = e.target.value as Provider;
+                  voice.current?.stopSpeech();
+                  if (active)
+                    void act(async () =>
+                      update(await request(path("provider"), { provider: p })),
+                    );
+                  else setP(p);
+                }}
+              >
+                <option value="codex">Codex CLI</option>
+                <option value="claude">Claude Code</option>
+              </select>
+            </div>
+          </div>
+        </aside>
+        <div
+          className="divider"
+          tabIndex={0}
+          role="separator"
+          aria-label="Resize conversation"
+          aria-orientation="vertical"
+          aria-valuenow={width}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight")
+              setWidth(
+                Math.max(
+                  22,
+                  Math.min(33, width + (e.key === "ArrowLeft" ? -1 : 1)),
+                ),
+              );
+          }}
+          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId))
+              setWidth(
+                Math.max(
+                  22,
+                  Math.min(33, (e.clientX / window.innerWidth) * 100),
+                ),
+              );
+          }}
+        />
+        <section className="board">
+          <header className="boardTop">
+            <div className="kicker">
+              <PanelRight size={15} />
+              TEACHING BOARD
+            </div>
+            <span className="revision">
+              <GitBranch size={13} />
+              {active ? l.target.head.slice(0, 8) : "No revision pinned"}
+            </span>
+            {active && (
+              <button title="New target" onClick={target}>
+                <Plus size={15} />
+              </button>
+            )}
+          </header>
+          <div className="boardScroll">
+            {!ready ? (
+              <div className="setup">Opening workspace…</div>
+            ) : setup ? (
+              <Target initial={initial} provider={provider} onStart={enter} />
+            ) : (
+              l && (
+                <>
+                  <div className="subject">
+                    <div className="eyeline">
+                      <span />
+                      {l.target.mode.toUpperCase()}
+                    </div>
+                    <h1>{l.target.repo.split("/").pop()}</h1>
+                    <p>
+                      {l.target.pr || l.target.input.headRef} · {l.context}
+                    </p>
+                    <div className="actions">
+                      <button
+                        onClick={() => act(() => request(path("refresh"), {}))}
+                      >
+                        <RefreshCw size={13} />
+                        Check revision
+                      </button>
+                      {l.latest && (
+                        <button
+                          onClick={() =>
+                            act(async () =>
+                              enter(await request(path("latest"), {})),
+                            )
+                          }
+                        >
+                          Switch to latest
+                        </button>
+                      )}
+                      <button onClick={() => act(() => openPanel("recap"))}>
+                        <FileText size={13} />
+                        Lesson recap
+                      </button>
+                      <button
+                        onClick={() =>
+                          act(() =>
+                            command(
+                              "research",
+                              draft ||
+                                "Research the rationale for this change.",
+                            ),
+                          )
+                        }
+                      >
+                        <CircleHelp size={13} />
+                        Research context
+                      </button>
+                    </div>
+                  </div>
+                  <Board key={l.id} l={l} />
+                </>
+              )
+            )}
+          </div>
+        </section>
+      </main>
+      {active && voiceStatus && captions && (
+        <div className="captions" aria-live="polite">
+          <ClosedCaption size={15} />
+          {voiceStatus === "Speaking"
+            ? l.messages
+                .filter((m) => m.role === "teacher" && !m.superseded)
+                .at(-1)?.text
+            : caption || voiceStatus}
+        </div>
+      )}
+      <footer>
+        <span>
+          <i className="dot" />
+          Local workspace
+        </span>
+        <span>
+          <GitBranch size={12} />
+          {active ? l.target.mode : "No active lesson"}
+        </span>
+        <span className="footVoice">
+          <AudioLines size={12} />
+          {hasVoice ? "Voice available" : "Text only"}
+          {active && voiceStatus && (
+            <>
+              <button
+                aria-label="Toggle captions"
+                aria-pressed={captions}
+                onClick={() => setCaptions(!captions)}
+              >
+                <ClosedCaption size={12} />
+              </button>
+              <button onClick={disconnect}>Mute / disconnect</button>
+            </>
+          )}
+        </span>
+      </footer>
+      {err && (
+        <div className="toast" role="alert">
+          {err}
+          <button aria-label="Dismiss error" onClick={() => setErr("")}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {panel && (
+        <div
+          className="backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPanel(null);
+          }}
+        >
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={panel}
+          >
+            <div className="modalHead">
+              <h2>
+                {
+                  {
+                    history: "Lesson history",
+                    diagnostics: "Diagnostics",
+                    recap: "Lesson recap",
+                  }[panel]
+                }
+              </h2>
+              <button
+                autoFocus
+                aria-label="Close"
+                onClick={() => setPanel(null)}
+              >
+                <X />
+              </button>
+            </div>
+            {panel === "history" &&
+              (dialog ? (
+                dialog.length ? (
+                  dialog.map((r: any) => (
+                    <button
+                      className="historyRow"
+                      key={r.id}
+                      onClick={() =>
+                        act(async () =>
+                          enter(await request("lessons/" + r.id + "/open")),
+                        )
+                      }
+                    >
+                      <FolderGit2 size={17} />
+                      <strong>{r.repo}</strong>
+                      <small>
+                        {r.mode} · {r.head.slice(0, 8)}
+                      </small>
+                    </button>
+                  ))
+                ) : (
+                  <p>Your pinned lessons will appear here.</p>
+                )
+              ) : (
+                <p>Loading lessons…</p>
+              ))}
+            {panel === "diagnostics" &&
+              (dialog ? (
+                <>
+                  <dl>
+                    {dialog.runners.map((r: any) => (
+                      <React.Fragment key={r.provider}>
+                        <dt>{r.provider}</dt>
+                        <dd>
+                          {r.version} · {r.auth}
+                        </dd>
+                      </React.Fragment>
+                    ))}
+                    <dt>Unblocked</dt>
+                    <dd>
+                      {dialog.unblocked} ({dialog.via})
+                    </dd>
+                    <dt>Configured target</dt>
+                    <dd>{dialog.target}</dd>
+                    <dt>OpenAI voice</dt>
+                    <dd>{dialog.voice}</dd>
+                  </dl>
+                  {l && (
+                    <p>
+                      Cache {l.metrics.hits} hits / {l.metrics.misses} misses ·
+                      first board {l.metrics.firstBoardMs ?? "—"} ms · last turn{" "}
+                      {l.metrics.turnMs ?? "—"} ms
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p>Checking CLI authentication and Unblocked read access…</p>
+              ))}
+            {panel === "recap" && l && (
+              <>
+                <label>
+                  Agreed model
+                  <textarea
+                    value={recap}
+                    onChange={(e) => setRecap(e.target.value)}
+                    rows={7}
+                  />
+                </label>
+                <label>
+                  Open decisions and owners
+                  <textarea
+                    rows={3}
+                    value={decisions}
+                    onChange={(e) => setDecisions(e.target.value)}
+                    placeholder="One open decision per line"
+                  />
+                </label>
+                <div className="actions">
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      act(async () => {
+                        const c = await request(path("recap"), {
+                          recap,
+                          version: recapVersion,
+                          decisions: decisions
+                            .split("\n")
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        });
+                        setRV(c.version);
+                      })
+                    }
+                  >
+                    <Check size={15} />
+                    Save edits
+                  </button>
+                  <button
+                    disabled={
+                      recap !== l.card.recap ||
+                      decisions !== l.card.decisions.join("\n")
+                    }
+                    onClick={() =>
+                      act(async () => {
+                        const card = await request(path("export"));
+                        const url = URL.createObjectURL(
+                          new Blob([JSON.stringify(card, null, 2)], {
+                            type: "application/json",
+                          }),
+                        );
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "lesson-card.json";
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      })
+                    }
+                  >
+                    Export private card
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

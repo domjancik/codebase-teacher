@@ -1,0 +1,259 @@
+import express from "express";
+import { z } from "zod";
+import path from "node:path";
+import { config, provider, root, targetInput } from "./config";
+import { history, load, save } from "./store";
+import {
+  authorize,
+  cancel,
+  events,
+  exportCard,
+  newLesson,
+  publicState,
+  publish,
+  refresh,
+  startTurn,
+  switchProvider,
+} from "./lesson";
+import { diagnostics } from "./doctor";
+import { connect, closeVoice, clip } from "./voice";
+import { secret, verifyAccess } from "./git";
+const app = express(),
+  port = Number(process.env.PORT || 4317);
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  const host = req.get("host") ?? "",
+    origin = req.get("origin");
+  const allowed = ["127.0.0.1:" + port, "localhost:" + port];
+  if (
+    !allowed.includes(host) ||
+    (origin && origin !== "http://" + host) ||
+    req.get("sec-fetch-site") === "cross-site"
+  ) {
+    res.sendStatus(403);
+    return;
+  }
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy":
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'",
+  });
+  if (req.path.startsWith("/api")) {
+    res.set("Cache-Control", "no-store");
+    if (req.method === "POST" && !req.is("application/json")) {
+      res.sendStatus(415);
+      return;
+    }
+  }
+  next();
+});
+app.use(express.json({ limit: "96kb" }));
+app.use((req, res, next) => {
+  if (req.body && secret(JSON.stringify(req.body))) {
+    res.status(400).json({ error: "Remove credentials from the request." });
+    return;
+  }
+  next();
+});
+app.get("/api/config", (_req, res) =>
+  res.json({
+    target: config.target,
+    provider: config.runner.provider,
+    voice: !!process.env.OPENAI_API_KEY,
+  }),
+);
+app.get("/api/diagnostics", async (req, res) =>
+  res.json(
+    await diagnostics(true, provider.optional().parse(req.query.provider)),
+  ),
+);
+app.get("/api/lessons", async (_req, res) => {
+  const entries = await Promise.all(
+    history().map(async (row) => {
+      try {
+        await verifyAccess(load(String(row.id)).target);
+        return row;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  res.json(entries.filter(Boolean));
+});
+app.post("/api/lessons", async (req, res) => {
+  const v = z
+    .object({
+      target: targetInput,
+      mode: z.enum(["Explain", "Teach-back", "Align a feature"]),
+      provider,
+      audience: z.string().max(200).default("Developer"),
+    })
+    .parse(req.body);
+  const l = await newLesson(v.target, v.mode, v.provider, v.audience);
+  startTurn(l.id, "", v.mode === "Explain" ? "explain" : "prepare");
+  res.status(201).json(publicState(load(l.id)));
+});
+const router = express.Router({ mergeParams: true });
+app.use("/api/lessons/:id", router);
+router.use(async (req, res, next) => {
+  const id = (req.params as { id: string }).id;
+  const l = load(id);
+  if (l.active && !live(l.id)) {
+    l.active = null;
+    publish(l, "recovered");
+  }
+  if (!["/cancel", "/voice/close"].includes(req.path))
+    await authorize(l, req.method === "GET" && req.path === "/open");
+  res.locals.id = id;
+  next();
+});
+import { isRunning as live } from "./lesson";
+router.get(["/", "/open"], (_req, res) =>
+  res.json(publicState(load(res.locals.id))),
+);
+router.get("/events", (req, res) => {
+  const id = res.locals.id;
+  res.set({
+    "Content-Type": "text/event-stream",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  res.flushHeaders();
+  const send = (e: unknown) => res.write("data: " + JSON.stringify(e) + "\n\n");
+  const l = load(id);
+  send({
+    type: "snapshot",
+    sessionId: id,
+    revision: l.target.head,
+    seq: l.seq,
+    turnId: l.active,
+  });
+  events.on(id, send);
+  const pulse = setInterval(() => res.write(": alive\n\n"), 15000);
+  req.on("close", () => {
+    events.off(id, send);
+    clearInterval(pulse);
+  });
+});
+router.post("/turn", (req, res) => {
+  const v = z
+    .object({
+      revises: z.string().uuid().optional(),
+      text: z.string().trim().max(8000).default(""),
+      action: z
+        .enum(["answer", "explain", "hint", "skip", "research", "retry"])
+        .default("answer"),
+    })
+    .parse(req.body);
+  if (v.action === "answer" && !v.text) throw Error("Enter a complete answer.");
+  res.json({
+    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises),
+  });
+});
+router.post("/view", (req, res) => {
+  const view = z
+    .object({ scene: z.string(), step: z.string(), pinned: z.boolean() })
+    .parse(req.body);
+  const l = load(res.locals.id),
+    scene = l.board.find((s) => s.id === view.scene);
+  if (!scene?.steps.some((s) => s.id === view.step))
+    throw Error("Unknown scene step.");
+  l.view = view;
+  save(l);
+  res.json({ ok: true });
+});
+router.post("/cancel", (_req, res) => {
+  cancel(res.locals.id);
+  res.json({ ok: true });
+});
+router.post("/provider", (req, res) =>
+  res.json(
+    publicState(
+      switchProvider(res.locals.id, provider.parse(req.body.provider)),
+    ),
+  ),
+);
+router.post("/refresh", async (_req, res) => {
+  await authorize(load(res.locals.id), true);
+  res.json(publicState(await refresh(res.locals.id)));
+});
+router.post("/latest", async (_req, res) => {
+  const l = load(res.locals.id);
+  if (!l.latest) throw Error("Refresh the target first.");
+  cancel(l.id);
+  closeVoice(l.id);
+  const n = await newLesson(
+    l.target.input,
+    l.target.mode,
+    l.provider,
+    l.target.audience,
+  );
+  startTurn(n.id, "", n.target.mode === "Explain" ? "explain" : "prepare");
+  res.json(publicState(load(n.id)));
+});
+router.post("/recap", (req, res) => {
+  const text = z.string().max(12000).parse(req.body.recap),
+    decisions = z
+      .array(z.string().max(1200))
+      .max(30)
+      .optional()
+      .parse(req.body.decisions);
+  if (secret(text) || secret(JSON.stringify(decisions ?? [])))
+    throw Error("Remove the credential from this recap.");
+  const l = load(res.locals.id);
+  if (req.body.version !== l.card.version)
+    throw Error("Recap changed. Reopen the current version.");
+  l.card.recap = text;
+  if (decisions) l.card.decisions = decisions;
+  l.card.version++;
+  publish(l, "recap");
+  res.json(l.card);
+});
+router.get("/export", async (_req, res) =>
+  res
+    .attachment("lesson-card.json")
+    .json(await exportCard(load(res.locals.id))),
+);
+router.post("/voice", async (req, res) =>
+  res.json(
+    await connect(
+      load(res.locals.id),
+      z.string().min(20).max(64000).parse(req.body.sdp),
+      z.string().uuid().parse(req.body.token),
+    ),
+  ),
+);
+router.post("/voice/close", (req, res) => {
+  closeVoice(res.locals.id, z.string().uuid().parse(req.body.token));
+  res.json({ ok: true });
+});
+router.post("/speech", async (req, res) => {
+  res
+    .type("audio/mpeg")
+    .send(
+      await clip(load(res.locals.id), z.string().parse(req.body.messageId)),
+    );
+});
+app.use("/api", (_req, res) => res.sendStatus(404));
+app.use(express.static(path.join(root, "dist")));
+app.use(
+  (
+    err: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    res.status(400).json({
+      error:
+        err instanceof z.ZodError
+          ? "Invalid request fields."
+          : err instanceof Error && !secret(err.message)
+            ? err.message.slice(0, 300)
+            : "Request failed.",
+    });
+  },
+);
+app.listen(port, "127.0.0.1", () =>
+  console.log("Codebase Teacher · http://127.0.0.1:" + port),
+);
