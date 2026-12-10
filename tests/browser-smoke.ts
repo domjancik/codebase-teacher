@@ -83,6 +83,14 @@ try {
         const destination = ctx.createMediaStreamDestination();
         const bytes = Uint8Array.from(atob(wav), c => c.charCodeAt(0));
         const buffer = await ctx.decodeAudioData(bytes.buffer);
+        window.addEventListener("test-noise", () => {
+          const tone = ctx.createOscillator();
+          const gain = ctx.createGain();
+          gain.gain.value = 0.18;
+          tone.connect(gain).connect(destination);
+          tone.start();
+          tone.stop(ctx.currentTime + 0.35);
+        });
         window.addEventListener("test-utterance", () => {
           const source = ctx.createBufferSource();
           source.buffer = buffer;
@@ -118,6 +126,7 @@ try {
     .waitFor({ timeout: 45000 });
   const marked = p.locator(".teacherReply mark.spokenCue");
   await marked.filter({hasText: "Describe dispatch in your own words."}).waitFor();
+  if (process.env.MIC_WAV) await p.evaluate(() => window.dispatchEvent(new Event("test-noise")));
   await marked.filter({hasText: "What changes for the caller?"}).waitFor({timeout: 20000});
   if (!(await p.locator(".captions").innerText()).includes("What changes for the caller?"))
     throw Error("Caption and spoken sentence differ.");
@@ -126,6 +135,11 @@ try {
   if (process.env.MIC_WAV) {
     if (!(await p.getByLabel("Hands-free").isChecked()))
       throw Error("Voice did not start in hands-free mode.");
+    // Replay from the beginning. The short final question can finish before
+    // a confirmed transcript reaches Chrome on a live WebRTC session.
+    await p.getByTitle("Disconnect microphone").click();
+    await p.getByTitle("Connect microphone").click();
+    await marked.filter({hasText: "Describe dispatch in your own words."}).waitFor({ timeout: 45000 });
     for (let i = 1; i <= 2; i++) {
       await p.evaluate(() => {
         delete document.documentElement.dataset.playerPaused;

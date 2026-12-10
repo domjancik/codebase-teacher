@@ -275,6 +275,7 @@ function App() {
       },
       (v) => setLevel(Math.min(1, v * 5)),
       (cue) => { if (voice.current === session) setSpokenCue(cue); },
+      () => !!current.current?.active,
     );
     voice.current = session;
     try {
@@ -561,7 +562,7 @@ function App() {
                     checked={hands}
                     onChange={(e) => {
                       setHands(e.target.checked);
-                      voice.current?.listen(e.target.checked);
+                      voice.current?.setHandsFree(e.target.checked);
                     }}
                   />{" "}
                   Hands-free

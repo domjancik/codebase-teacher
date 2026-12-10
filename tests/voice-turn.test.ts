@@ -35,3 +35,40 @@ test("a confirmed handoff counts silence already measured while waiting for the 
   assert.equal(turn.finish(2100), undefined);
   assert.equal(turn.finish(2250), "The queue.");
 });
+
+test("loud activity, fragmented backchannels and sound labels leave playback alone", () => {
+  for (const fragments of [[], ["Mm", "-hmm."], ["Yeah,", " okay."], ["I s", "ee."],
+    ["That makes s", "ense."], ["[background noise", "]"], ["Um"]]) {
+    const turn = new VoiceTurn();
+    for (let t = 0; t <= 500; t += 50) turn.activity(t, true);
+    for (const [i, delta] of fragments.entries()) {
+      turn.append({delta, start_ms: 200 + 90*i, end_ms: 290 + 90*i}, 650 + 90*i, true);
+      assert.equal(turn.hasFloor, false, fragments.join(""));
+    }
+    turn.delegation(800);
+    assert.equal(turn.finish(3000), undefined);
+  }
+});
+
+test("a clear command or continuing thought takes the floor and keeps its first words", () => {
+  for (const [lead, rest] of [["Mm-hmm. ", "Wait."], ["The ", "image gets built first."]]) {
+    const turn = new VoiceTurn();
+    turn.append({delta:lead,start_ms:0,end_ms:300}, 310, true);
+    assert.equal(turn.hasFloor, false);
+    turn.append({delta:rest,start_ms:300,end_ms:700}, 800, true);
+    assert.equal(turn.hasFloor, true);
+    assert.equal(turn.finish(3000), lead + rest);
+    assert.equal(turn.hasFloor, false);
+  }
+});
+
+test("a delayed acknowledgment is ignored and a separate one-word answer after playback is kept", () => {
+  const turn = new VoiceTurn();
+  turn.activity(100, true);
+  turn.append({delta:"Right.", start_ms:0, end_ms:150}, 480, false);
+  assert.equal(turn.hasFloor, false);
+  turn.activity(800, false);
+  turn.append({delta:"Yes.", start_ms:800, end_ms:1050}, 1200, false);
+  assert.equal(turn.hasFloor, true);
+  assert.equal(turn.finish(3200), "Yes.");
+});

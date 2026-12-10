@@ -13,6 +13,7 @@ export class LessonVoice {
   private closed = false;
   private speaking = false;
   private listening = true;
+  private handsFree = true;
   private turn = new VoiceTurn();
   private timer?: ReturnType<typeof setInterval>;
   private get idleState() { return this.listening ? "Listening" : "Mic ready"; }
@@ -24,7 +25,11 @@ export class LessonVoice {
     private interrupt: () => void,
     private meter: (v: number) => void,
     private highlight: (cue: SpokenCue | null) => void,
+    private teacherWorking: () => boolean = () => false,
   ) {}
+  private get confirmInterruption() {
+    return this.handsFree && (!!this.audio || this.teacherWorking());
+  }
   async open() {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
@@ -43,11 +48,13 @@ export class LessonVoice {
         const e = JSON.parse(data);
         if (this.closed) return;
         if (e.type === "session.input_transcript.delta" && typeof e.delta === "string") {
-          const first = !this.turn.pending;
-          const text = this.turn.append(e, performance.now());
-          if (text !== undefined) {
-            this.stopSpeech();
-            if (first) this.interrupt();
+          const hadFloor = this.turn.hasFloor;
+          const text = this.turn.append(e, performance.now(), this.confirmInterruption);
+          if (text !== undefined && this.turn.hasFloor) {
+            if (!hadFloor) {
+              this.stopSpeech();
+              this.interrupt();
+            }
             this.transcript(text);
           }
         }
@@ -67,7 +74,6 @@ export class LessonVoice {
     this.ctx.createMediaStreamSource(this.stream).connect(analyser);
     const samples = new Uint8Array(512);
     analyser.fftSize = 512;
-    let loudFrames = 0;
     const update = () => {
       analyser.getByteTimeDomainData(samples);
       const rms = Math.sqrt(
@@ -76,9 +82,8 @@ export class LessonVoice {
       );
       this.meter(rms);
       if (this.listening && rms > 0.035) {
-        this.turn.activity(performance.now());
-        if (++loudFrames === 3) this.stopSpeech();
-      } else loudFrames = 0;
+        this.turn.activity(performance.now(), this.confirmInterruption);
+      }
     };
     await this.pc.setLocalDescription(await this.pc.createOffer());
     if (this.pc.iceGatheringState !== "complete")
@@ -113,6 +118,10 @@ export class LessonVoice {
       if (!this.closed && text) this.submit(text);
     }, 50);
   }
+  setHandsFree(on: boolean) {
+    this.handsFree = on;
+    this.listen(on);
+  }
   listen(on: boolean) {
     this.listening = on;
     this.stream?.getAudioTracks().forEach((t) => (t.enabled = on));
@@ -133,7 +142,7 @@ export class LessonVoice {
     this.speaking = false;
   }
   async speak(messageId: string, markdown: string) {
-    if (this.closed || this.turn.pending) return;
+    if (this.closed || this.turn.hasFloor) return;
     this.stopSpeech();
     const generation = this.generation;
     const cues = speechCues(markdown);
