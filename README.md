@@ -56,6 +56,8 @@ Connect the mic once during a lesson. Hands-free listening starts immediately. S
 
 GPT-Live receives microphone audio over WebRTC. Repository facts, assessments and board updates come from the selected teaching backend. After source validation, the browser streams the first spoken sentence and preloads the next during playback. The conversation highlights the sentence playing and shows it in captions. Interrupting clears the highlight and cancels queued audio. The app caches completed sentence clips for replay. Microphone audio is not recorded locally.
 
+**Teacher pointer** is on by default. During a sourced sentence, the board highlights its diagram node, timeline or comparison step, or cited excerpt. A quoted identifier that matches one source line highlights that line. Pin a scene to keep it in view, or turn off the pointer in the board toolbar. The browser remembers your choice.
+
 The transport and playback choices follow the [GPT-Live delegation guide](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client) and [server control guide](https://developers.openai.com/api/docs/guides/voice-server-controls).
 
 ## Local state and scope

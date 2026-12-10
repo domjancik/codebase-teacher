@@ -777,7 +777,7 @@ export function startTurn(
         current.messages.at(-1)!.assessments = out.assessments;
         if (steering && typeof out.updatedDirections === "string")
           current.messages.at(-1)!.updatedDirections = out.updatedDirections.trim();
-        if (accepted.board?.type === "graph")
+        if (accepted.board)
           current.messages.at(-1)!.sceneId = accepted.board.id;
         if (current.state === "prediction" && out.assessments.length)
           current.metrics.transfer = out.assessments.every(

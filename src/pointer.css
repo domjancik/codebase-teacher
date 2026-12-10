@@ -1,0 +1,33 @@
+.boardBody .boardNav {
+  flex-wrap: wrap;
+}
+.boardBody .boardNav select {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.boardBody .pointerToggle[aria-pressed="true"] {
+  background: #eaf1de;
+  color: #284634;
+}
+.boardBody [data-teacher-pointer] {
+  outline: 3px solid #b46d0b;
+  outline-offset: -3px;
+}
+.boardBody button[data-teacher-pointer],
+.boardBody .source[data-teacher-pointer] header {
+  background: #ffe7a2;
+  color: #382807;
+}
+.boardBody .source pre [data-teacher-pointer="line"] {
+  outline: none;
+  background: #62490d;
+  box-shadow: inset 4px 0 #ffce60;
+}
+.boardBody .graphMap [data-teacher-pointer] {
+  outline: none;
+}
+.boardBody .graphMap [data-teacher-pointer] circle {
+  stroke: #b46d0b;
+  stroke-width: 5;
+}

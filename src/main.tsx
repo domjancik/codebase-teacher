@@ -416,7 +416,7 @@ function App() {
                   ) : (
                     <p>{m.text}</p>
                   )}
-                  {m.sceneId && l.board.some((s) => s.id === m.sceneId) && (
+                  {m.sceneId && l.board.some((s) => s.id === m.sceneId && s.type === "graph") && (
                     <button onClick={() => {
                       setOpenScene({ id: m.sceneId! });
                       setTab("board");
@@ -721,7 +721,7 @@ function App() {
                       </button>
                     </div>
                   </div>
-                  <Board key={l.id} l={l} openScene={openScene} />
+                  <Board key={l.id} l={l} openScene={openScene} spokenCue={spokenCue} />
                 </>
               )
             )}

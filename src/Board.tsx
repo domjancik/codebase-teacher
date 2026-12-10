@@ -1,6 +1,9 @@
 import { request } from "./api";
 import "./diagram.css";
-import { useEffect, useState } from "react";
+import "./pointer.css";
+import { pointerLine, pointerTrack, type PointerTarget } from "./teacher-pointer";
+import type { SpokenCue } from "./voice";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   ChevronLeft,
@@ -9,27 +12,42 @@ import {
   GitBranch,
   Layers3,
   Link2,
+  MousePointer2,
   Pause,
   Pin,
   Play,
   Workflow,
 } from "lucide-react";
 import type { Lesson, BoardScene, EvidenceRef } from "../shared/types";
-function Source({ e }: { e: EvidenceRef }) {
+function Source({ e, focus }: { e: EvidenceRef; focus?: PointerTarget }) {
+  const pointing = focus?.evidence.includes(e.id);
+  const lineIndex = useMemo(() => focus && pointing ? pointerLine(e.text, focus.literals) : undefined,
+    [e.text, focus, pointing]);
+  const pre = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    const viewport = pre.current;
+    if (!viewport || lineIndex === undefined) return;
+    const row = viewport.children[lineIndex]?.getBoundingClientRect();
+    const area = viewport.getBoundingClientRect();
+    if (row && (row.top < area.top || row.bottom > area.bottom)) {
+      viewport.scrollTop += row.top - area.top - (area.height - row.height) / 2;
+    }
+  }, [e.id, lineIndex]);
   const lines = e.text.split("\n");
   return (
-    <section className="source">
+    <section className="source" data-teacher-pointer={pointing && lineIndex === undefined ? "excerpt" : undefined}>
       <header>
-        <Code2 size={15} />
+        {pointing ? <MousePointer2 size={15} aria-label="Teacher pointer" /> : <Code2 size={15} />}
         <b>{e.path}</b>
         <small>
           {(e.anchorRevision ?? e.revision)?.slice(0, 8) ?? "Context"}
         </small>
       </header>
-      <pre>
+      <pre ref={pre}>
         {lines.map((line, i) => (
           <div
             key={i}
+            data-teacher-pointer={i === lineIndex ? "line" : undefined}
             className={
               e.kind === "diff"
                 ? line.startsWith("+")
@@ -66,7 +84,18 @@ function Source({ e }: { e: EvidenceRef }) {
     </section>
   );
 }
-export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } | null }) {
+const pointerPreference = "teacher.board.pointer";
+export function Board({ l, openScene, spokenCue }: {
+  l: Lesson; openScene?: { id: string } | null; spokenCue?: SpokenCue | null;
+}) {
+  const [pointerEnabled, setPointerEnabled] = useState(() => {
+    try { return localStorage.getItem(pointerPreference) !== "off"; } catch { return true; }
+  });
+  function togglePointer() {
+    setPointerEnabled(!pointerEnabled);
+    try { localStorage.setItem(pointerPreference, pointerEnabled ? "off" : "on"); } catch {}
+  }
+  const body = useRef<HTMLDivElement>(null);
   const [manual, setManual] = useState(l.view?.pinned ? l.view.scene : ""),
     [step, setStep] = useState(0),
     [play, setPlay] = useState(false),
@@ -89,6 +118,10 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
     setSource("");
     setScenario("");
   }, [scene?.id, l.id]);
+  const speaking = pointerEnabled && spokenCue ? l.messages.find(m => m.id === spokenCue.messageId) : undefined;
+  const track = useMemo(() => speaking && scene ? pointerTrack(speaking, scene, l.evidence, l.target.head) : undefined,
+    [speaking, scene, l.evidence, l.target.head]);
+  const target = spokenCue && track ? track.get(spokenCue.index) : undefined;
   const route = scene?.scenarios?.find((s) => s.name === scenario)?.steps;
   const visibleSteps = route
     ? route.map((id) => scene.steps.find((s) => s.id === id)!)
@@ -122,6 +155,17 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
     );
     return () => clearTimeout(timer);
   }, [scene?.id, shownStep, manual, l.id]);
+  useEffect(() => {
+    if (!target || manual) return;
+    const element = body.current?.querySelector("[data-teacher-pointer]");
+    const viewport = body.current?.closest(".boardScroll");
+    if (!element || !viewport) return;
+    const item = element.getBoundingClientRect();
+    const area = viewport.getBoundingClientRect();
+    if (item.height && (item.bottom <= area.top || item.top >= area.bottom)) {
+      viewport.scrollTop += item.top - area.top - Math.max(12, (area.height - item.height) / 2);
+    }
+  }, [target, manual]);
   if (!scene)
     return (
       <div className="emptyBoard">
@@ -140,17 +184,24 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
         </p>
       </div>
     );
+  const focus = target?.stepId && !visibleSteps.some(s => s.id === target.stepId) ? undefined : target;
   const current = visibleSteps[step] ?? visibleSteps[0],
     chosen = l.evidence.find((e) => e.id === source),
-    code =
-      "source" in scene ? l.evidence.find((e) => e.id === scene.source) : null;
+    baseSource = "source" in scene ? l.evidence.find((e) => e.id === scene.source) : undefined;
+  const citedSource = focus?.evidence.map(id => l.evidence.find(e => e.id === id))
+    .find(e => e && e.kind !== "context" && (scene.type !== "diff" || e.kind === "diff"));
+  const code = baseSource && !manual && !chosen && citedSource && !focus?.evidence.includes(baseSource.id)
+    ? citedSource : baseSource;
+  const references = [...new Set([...(current?.evidence ?? scene.evidence), ...(focus?.evidence ?? [])])];
+  const pointToReference = focus && !(focus.stepId && !baseSource) &&
+    !focus.evidence.some(id => id === code?.id || id === chosen?.id);
   function select(s: BoardScene) {
     setManual(s.id);
     setStep(0);
     setPlay(false);
   }
   return (
-    <div className="boardBody">
+    <div className="boardBody" ref={body}>
       <div className="boardNav">
         <select
           aria-label="Board scene"
@@ -165,6 +216,10 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
             </option>
           ))}
         </select>
+        <button type="button" className="quiet pointerToggle" aria-pressed={pointerEnabled}
+          onClick={togglePointer} title="Highlight board items as the teacher speaks">
+          <MousePointer2 size={15} />Teacher pointer
+        </button>
         <button
           className="quiet"
           onClick={() => setManual(manual ? "" : scene.id)}
@@ -202,6 +257,7 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
           <Graph
             scene={scene}
             stepId={current?.id}
+            pointerId={focus?.stepId}
             select={(id) => {
               const index = visibleSteps.findIndex((s) => s.id === id);
               if (index >= 0) {
@@ -213,13 +269,14 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
           />
         )}
         {code ? (
-          <Source e={code} />
+          <Source e={code} focus={focus} />
         ) : (
           <div className={"steps " + scene.type}>
             {visibleSteps.map((s, i) => (
               <button
                 className={step === i ? "selected" : ""}
                 key={s.id}
+                data-teacher-pointer={scene.type !== "graph" && s.id === focus?.stepId ? "step" : undefined}
                 onClick={() => {
                   setManual(scene.id);
                   setStep(i);
@@ -288,11 +345,12 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
             <Layers3 size={16} />
             Evidence
           </h3>
-          {(current?.evidence ?? scene.evidence).map((id) => {
+          {references.map((id) => {
             const e = l.evidence.find((e) => e.id === id);
             return (
               e && (
-                <button key={id} onClick={() => setSource(id)}>
+                <button key={id} onClick={() => setSource(id)}
+                  data-teacher-pointer={pointToReference && focus.evidence.includes(id) ? "reference" : undefined}>
                   <Link2 size={13} />
                   {e.path}
                   {e.start ? " · L" + e.start + "–" + e.end : ""}
@@ -301,7 +359,7 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
             );
           })}
         </div>
-        {chosen && chosen.id !== code?.id && <Source e={chosen} />}
+        {chosen && chosen.id !== code?.id && <Source e={chosen} focus={focus} />}
       </div>
     </div>
   );
@@ -310,19 +368,24 @@ export function Board({ l, openScene }: { l: Lesson; openScene?: { id: string } 
 function Graph({
   scene,
   stepId,
+  pointerId,
   select,
 }: {
   scene: Extract<BoardScene, { type: "graph" }>;
   stepId?: string;
+  pointerId?: string;
   select: (id: string) => void;
 }) {
   if (scene.steps.some((s) => s.node)) {
+    const seen = new Set<string>();
     const node = (id: string) => {
+      const pointed = pointerId === id && !seen.has(id);
+      seen.add(id);
       const step = scene.steps.find((s) => s.id === id)!;
       return (
-        <button type="button" aria-pressed={step.id === stepId}
+        <button type="button" aria-pressed={step.id === stepId} data-teacher-pointer={pointed ? "node" : undefined}
           onClick={() => select(step.id)} title={step.label}>
-          {step.node || step.label}
+          {pointed && <MousePointer2 size={14} aria-hidden="true" />} {step.node || step.label}
         </button>
       );
     };
@@ -395,6 +458,7 @@ function Graph({
           <g
             key={s.id}
             role="button"
+            data-teacher-pointer={pointerId === s.id ? "node" : undefined}
             tabIndex={0}
             aria-label={s.label}
             onClick={() => select(s.id)}
