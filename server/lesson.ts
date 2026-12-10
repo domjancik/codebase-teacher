@@ -296,8 +296,6 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
         throw Error("Reply contains missing or unverified evidence.");
       return e;
     });
-  if (out.claims.length > 12 || out.assessments.length > 10)
-    throw Error("Reply exceeded the lesson scope.");
   if (
     ["skip", "hint"].includes(action) &&
     (out.claims.length || out.assessments.length)
@@ -367,10 +365,6 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     ...out.claims.map((c) => c.text),
     out.question,
   ].filter(Boolean);
-  if (parts.join("\n\n").length > 4000)
-    throw Error(
-      "Teacher reply exceeds the spoken turn limit. Retry with a narrower question.",
-    );
   if (!parts.length && action === "steer") parts.push("Okay, I’ll follow that direction.");
   if (!parts.length) throw Error("Empty lesson reply.");
   const steps: Step[] = out.claims
@@ -774,11 +768,14 @@ export function startTurn(
           ),
         ];
         msg(current, "teacher", accepted.reply, ids, turn);
-        current.messages.at(-1)!.assessments = out.assessments;
+        const reply = current.messages.at(-1)!;
+        reply.assessments = out.assessments;
+        if (out.claims.length > 12 || out.assessments.length > 10 || accepted.reply.length > 4000)
+          reply.extended = true;
         if (steering && typeof out.updatedDirections === "string")
-          current.messages.at(-1)!.updatedDirections = out.updatedDirections.trim();
+          reply.updatedDirections = out.updatedDirections.trim();
         if (accepted.board)
-          current.messages.at(-1)!.sceneId = accepted.board.id;
+          reply.sceneId = accepted.board.id;
         if (current.state === "prediction" && out.assessments.length)
           current.metrics.transfer = out.assessments.every(
             (a) => a.status === "supported",

@@ -793,3 +793,55 @@ test("approved teacher audio yields bytes before synthesis finishes and caches t
     else process.env.OPENAI_API_KEY = previousKey;
   }
 });
+
+test("a detailed answer keeps every claim, assessment and board step", async () => {
+  const lesson = await newLesson(f.input, "Teach-back", "codex", "Developer");
+  const claims = Array.from({length: 14}, (_, i) => ({
+    ...expected, text: `Point ${i + 1}. ` + expected.text.repeat(9),
+  }));
+  const assessments = claims.slice(0, 11).map(c => ({
+    status: "supported" as const, feedback: c.text.slice(0, 75), quote: "", evidence: [ref.id],
+  }));
+  const detailed: Output = { ...out, claims, assessments, question: "", scene: "graph",
+    edges: [{from: 0, to: 13}], scenarios: [{name: "Last point", steps: [13]}] };
+  const done = waitEvent(lesson.id, "completed");
+  startTurn(lesson.id, "Please go into detail.", "answer", {
+    async *run() { yield {type: "completed", value: detailed}; },
+  });
+  await done;
+  const saved = load(lesson.id);
+  const reply = saved.messages.at(-1)!;
+  assert.equal(reply.extended, true);
+  assert.deepEqual(reply.assessments, assessments);
+  assert.equal(reply.text, [...assessments.map(a => a.feedback), ...claims.map(c => c.text)].join("\n\n"));
+  assert.ok(reply.text.length > 4000);
+  assert.equal(saved.board[0].steps.length, claims.length);
+  assert.deepEqual(saved.board[0].scenarios?.[0].steps, [saved.board[0].steps.at(-1)!.id]);
+  assert.throws(() => check({...detailed, claims: [...claims, {...expected, evidence: ["missing"]}]}),
+    /unverified evidence/);
+});
+
+test("whole-reply narration streams every part of a long answer", async t => {
+  const {speechAudio} = await import("../server/voice");
+  const lesson = clone();
+  const message = lesson.messages[0];
+  message.text = "A long source description. ".repeat(210) + "😀".repeat(2200);
+  const originalKey = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = "test-fixture";
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = originalKey;
+  });
+  const inputs: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    const {input} = JSON.parse(String(options.body));
+    inputs.push(input);
+    return new Response(input);
+  });
+  const audio = await speechAudio(lesson, message.id, new AbortController().signal);
+  const chunks = [];
+  for await (const chunk of audio) chunks.push(chunk);
+  assert.ok(inputs.length > 1);
+  assert.ok(inputs.every(part => part.length <= 4000 && Buffer.from(part).toString() === part));
+  assert.equal(Buffer.concat(chunks).toString(), message.text);
+});

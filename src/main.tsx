@@ -525,6 +525,7 @@ function App() {
                     ) : (
                       <p>{m.text}</p>
                     )}
+                    {m.extended && <small>You can ask to explore any of these points in more detail.</small>}
                     {m.sceneId && l.board.some((s) => s.id === m.sceneId && s.type === "graph") && (
                       <button onClick={() => {
                         setOpenScene({ id: m.sceneId! });

@@ -157,11 +157,54 @@ export async function speechAudio(l: Lesson, messageId: string, signal: AbortSig
   if (!m || l.state === "error") throw Error("Approved speech unavailable.");
   const input = cue === undefined ? m.text : speechCues(m.text)[cue];
   if (!input) throw Error("Unknown speech segment.");
-  const k = hash(JSON.stringify([
-    cue === undefined ? "speech/v1" : "speech/cue-v1",
-    "gpt-4o-mini-tts", "coral", l.target.checkout, input,
-    l.evidence.filter((e) => m.evidence.includes(e.id)).map((e) => [e.digest, e.scope]),
-  ]));
+  const sources = l.evidence.filter(e => m.evidence.includes(e.id)).map(e => [e.digest, e.scope]);
+  const metadata = {
+    revision: l.target.head, base: l.target.base, message: messageId, cue,
+    renderer: "speech/v1", sources: m.evidence,
+  };
+  const render = (part: string) => {
+    const cacheKey = hash(JSON.stringify([
+      cue === undefined ? "speech/v1" : "speech/cue-v1",
+      "gpt-4o-mini-tts", "coral", l.target.checkout, part, sources,
+    ]));
+    return renderSpeechPart(part, signal, cacheKey, metadata);
+  };
+  const parts = speechParts(input);
+  // Open the first stream before the router sends its audio headers.
+  const first = await render(parts[0]);
+  if (parts.length === 1) return first;
+  return (async function* () {
+    yield* first;
+    for (const part of parts.slice(1)) {
+      signal.throwIfAborted();
+      yield* await render(part);
+    }
+  })();
+}
+
+// Keep individual synthesis requests small, including a single long sentence or code block.
+function speechParts(text: string) {
+  const maxChars = 4000;
+  const parts: string[] = [];
+  let start = 0;
+  while (text.length - start > maxChars) {
+    let end = start + maxChars;
+    while (end > start && !/\s/u.test(text[end - 1])) end--;
+    if (end === start) {
+      end = start + maxChars;
+      if (/[\uD800-\uDBFF]/u.test(text[end - 1])) end--;
+    }
+    const part = text.slice(start, end);
+    if (part.trim()) parts.push(part);
+    start = end;
+  }
+  const rest = text.slice(start);
+  if (rest.trim()) parts.push(rest);
+  if (!parts.length) throw Error("Empty speech segment.");
+  return parts;
+}
+
+async function renderSpeechPart(input: string, signal: AbortSignal, k: string, metadata: object) {
   const cached = cachedBytes(k);
   if (cached) return [cached];
   const r = await fetch("https://api.openai.com/v1/audio/speech", {
@@ -182,10 +225,7 @@ export async function speechAudio(l: Lesson, messageId: string, signal: AbortSig
         chunks.push(chunk);
         yield chunk;
       }
-      if (!signal.aborted && chunks.length) asset(k, {
-        revision: l.target.head, base: l.target.base, message: messageId, cue,
-        renderer: "speech/v1", sources: m!.evidence,
-      }, () => Buffer.concat(chunks));
+      if (!signal.aborted && chunks.length) asset(k, metadata, () => Buffer.concat(chunks));
     } finally {
       await reader.cancel().catch(() => {});
     }
