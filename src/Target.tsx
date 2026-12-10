@@ -64,6 +64,9 @@ export function Target({
       const id = initialRepository(initial, catalog);
       return catalog.repositories.find((r) => r.id === id)?.tracks[0]?.id ?? "";
     }),
+    // A pull request lesson covers the whole diff unless the learner picks a
+    // track card; the backend narrows PR evidence to the track's paths.
+    [trackChosen, setTrackChosen] = useState(false),
     [checkout, setCheckout] = useState(initial.checkoutPath ?? ""),
     [pr, setPR] = useState(String(initial.pr ?? "")),
     [base, setBase] = useState(initial.baseRef ?? ""),
@@ -81,12 +84,18 @@ export function Target({
   const repo: CatalogRepository | null =
       catalog.repositories.find((r) => r.id === repoId) ?? null,
     grouped = systems(catalog),
-    track = repo?.tracks.find((t) => t.id === trackId) ?? null;
+    effectiveTrackId = type === "pr" && !trackChosen ? "" : trackId,
+    track = repo?.tracks.find((t) => t.id === effectiveTrackId) ?? null;
   function chooseRepository(id: string) {
     setRepoId(id);
     const next = catalog.repositories.find((r) => r.id === id);
     setTrackId(next?.tracks[0]?.id ?? "");
+    setTrackChosen(false);
     setError("");
+  }
+  function chooseTrack(id: string) {
+    setTrackId(id);
+    setTrackChosen(true);
   }
   return (
     <div className="setup">
@@ -280,14 +289,20 @@ export function Target({
                 {repo.name} · {repo.tracks.length} tracks
               </small>
             </div>
+            {type === "pr" && (
+              <p className="hint trackHint">
+                A pull request lesson covers the whole diff. Pick a track to
+                narrow it to that track’s paths.
+              </p>
+            )}
             <div className="tracks" role="group" aria-label="Learning track">
               {repo.tracks.map((t) => (
                 <button
                   type="button"
                   key={t.id}
-                  className={trackId === t.id ? "active" : ""}
-                  aria-pressed={trackId === t.id}
-                  onClick={() => setTrackId(t.id)}
+                  className={effectiveTrackId === t.id ? "active" : ""}
+                  aria-pressed={effectiveTrackId === t.id}
+                  onClick={() => chooseTrack(t.id)}
                 >
                   <strong>{t.title}</strong>
                   <small>{t.description}</small>
@@ -295,18 +310,20 @@ export function Target({
                     <Layers3 size={11} />
                     {t.paths.length} path{t.paths.length === 1 ? "" : "s"}
                   </span>
-                  {trackId === t.id && <Check className="tick" size={12} />}
+                  {effectiveTrackId === t.id && (
+                    <Check className="tick" size={12} />
+                  )}
                 </button>
               ))}
               <button
                 type="button"
-                className={"whole " + (trackId === "" ? "active" : "")}
-                aria-pressed={trackId === ""}
-                onClick={() => setTrackId("")}
+                className={"whole " + (effectiveTrackId === "" ? "active" : "")}
+                aria-pressed={effectiveTrackId === ""}
+                onClick={() => chooseTrack("")}
               >
                 <strong>Whole repository</strong>
                 <small>No path scope. Ask about any file.</small>
-                {trackId === "" && <Check className="tick" size={12} />}
+                {effectiveTrackId === "" && <Check className="tick" size={12} />}
               </button>
             </div>
             {track && (

@@ -1171,6 +1171,9 @@ footer span {
   font-size: 11px;
   color: var(--muted);
 }
+.trackHint {
+  margin: -8px 0 12px;
+}
 .sectionNote {
   margin-left: auto;
   font-size: 10px;
