@@ -2,7 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  chmodSync,
+  mkdirSync,
+  symlinkSync,
+  copyFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { get } from "node:http";
@@ -37,6 +45,7 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
     env: {
       ...process.env,
       TEACHER_DATA_DIR: scratch,
+      TEACHER_CHECKOUT_ROOT: scratch,
       TEACHER_CONFIG: cfg,
       PORT: String(port),
     },
@@ -82,9 +91,13 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
       (await fetch(url + "lessons", { method: "POST", body: "plain" })).status,
       415,
     );
-    async function open(target: typeof f.input) {
+    async function open(
+      target: typeof f.input,
+      track?: { repositoryId: string; trackId: string },
+    ) {
       const r = await post("lessons", {
         target,
+        track,
         mode: "Explain",
         provider: "codex",
       });
@@ -123,6 +136,41 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
     assert.equal(card.recap, "Reviewed local recap");
     assert.deepEqual(card.openDecisions, ["Confirm the owner"]);
     assert.ok(card.sources.length);
+    // The picker posts the catalog IDs alongside the user's pinned target.
+    const scope = "modules/billing/src/routes";
+    mkdirSync(path.join(other.dir, scope), { recursive: true });
+    copyFileSync(
+      path.join(other.dir, "src/handler.ts"),
+      path.join(other.dir, scope, "handler.ts"),
+    );
+    other.git("add", scope);
+    other.git("commit", "-qm", "Add scoped fixture");
+    other.git(
+      "remote",
+      "set-url",
+      "origin",
+      "https://github.com/Sample-org/demo-mono.git",
+    );
+    symlinkSync(other.dir, path.join(scratch, "demo-mono"));
+    const entry = (await (await fetch(url + "catalog")).json()).repositories[0];
+    const track = { repositoryId: entry.id, trackId: entry.tracks[0].id };
+    const focused = await open(other.input, track);
+    assert.equal(focused.target.track.title, "Billing routes and storage");
+    assert.ok(
+      focused.evidence.every((e: { path: string }) =>
+        e.path.startsWith(scope + "/"),
+      ),
+    );
+    other.git("commit", "--allow-empty", "-qm", "Advance branch");
+    assert.ok(
+      (await (await post("lessons/" + focused.id + "/refresh", {})).json())
+        .latest,
+    );
+    const latest = await (
+      await post("lessons/" + focused.id + "/latest", {})
+    ).json();
+    assert.notEqual(latest.target.head, focused.target.head);
+    assert.deepEqual(latest.target.track, focused.target.track);
   } finally {
     proc.kill();
     await done;
