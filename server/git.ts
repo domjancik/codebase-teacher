@@ -200,7 +200,9 @@ export async function evidence(
   target: LessonTarget,
   query = "",
 ): Promise<EvidenceRef[]> {
-  const { checkout, head, mergeBase } = target;
+  const { checkout, head } = target;
+  const guides = target.track?.source === "pinned-guides";
+  const mergeBase = guides ? null : target.mergeBase;
   const paths = target.track?.paths ?? [];
   const files = (await git(checkout, "ls-tree", "-rz", head, "--", ...paths))
     .split("\0")
@@ -351,6 +353,51 @@ export async function evidence(
     const full = await git(checkout, "cat-file", "blob", blob);
     if (full.includes("\0") || secret(full)) continue;
     const lines = full.replace(/\n$/, "").split("\n");
+    if (guides) {
+      const offsets = new Set([0]);
+      const keywords = new Set(
+        terms.filter(
+          (t) =>
+            ![
+              "the",
+              "what",
+              "how",
+              "and",
+              "when",
+              "from",
+              "does",
+              "are",
+              "for",
+              "with",
+            ].includes(t),
+        ),
+      );
+      const headings = lines
+        .flatMap((line, index) => {
+          if (!/^#{2,4} /.test(line)) return [];
+          const words = line.toLowerCase().match(/[a-z0-9-]+/g) ?? [];
+          const score = words.filter((w) => keywords.has(w)).length;
+          return score ? [{ index, score }] : [];
+        })
+        .sort((a, b) => b.score - a.score);
+      if (headings.length && headings[0].index >= 32)
+        offsets.add(headings[0].index);
+      for (const offset of offsets) {
+        const text = lines
+          .slice(offset, offset + 65)
+          .join("\n")
+          .slice(0, 6500);
+        add(
+          file,
+          text,
+          "guide",
+          offset + 1,
+          offset + text.split("\n").length,
+          blob,
+        );
+      }
+      continue;
+    }
     let start = 1;
     if (mergeBase && changed.has(file)) {
       const diff = await git(

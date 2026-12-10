@@ -101,6 +101,15 @@ export async function newLesson(
     target = await pin(input, mode, audience);
   if (selection) await applyTrack(target, selection);
   const sources = await evidence(target);
+  const primaryGuide =
+    target.track?.source === "pinned-guides"
+      ? target.track.paths[0]
+      : undefined;
+  if (primaryGuide && !sources.some((e) => e.path === primaryGuide))
+    throw Error(
+      "The primary guide is unavailable at the selected revision: " +
+        primaryGuide,
+    );
   if (selection && !sources.length)
     throw Error(
       "This track has no readable sources at the selected revision. Choose another track or ref.",
@@ -116,7 +125,8 @@ export async function newLesson(
     messages: [],
     model: null,
     active: null,
-    context: "Code only",
+    context:
+      target.track?.source === "pinned-guides" ? "Pinned guides" : "Code only",
     latest: null,
     state: "listening",
     metrics: {
@@ -243,6 +253,13 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     const es = refs(c.evidence);
     if (c.kind !== "unresolved" && !es.length)
       throw Error("Claim needs a source.");
+    if (
+      l.target.track?.source === "pinned-guides" &&
+      (c.kind === "implemented" || c.kind === "observed")
+    )
+      throw Error(
+        "The guides establish documented behavior. Implementation or runtime claims need separate evidence.",
+      );
     if (c.kind === "implemented" && !es.some((e) => e.kind !== "context"))
       throw Error("Implementation needs pinned Git evidence.");
     if (
@@ -436,11 +453,13 @@ export function startTurn(
         .match(/https:\/\/[^\s<>")]+/)?.[0]
         ?.replace(/[.,;]+$/, "");
       const knownUrl = link && !/[?#@]/.test(link) ? link : l.target.pr;
+      const guides = l.target.track?.source === "pinned-guides";
       const seekContext =
-        !!link ||
-        action === "research" ||
-        !l.model ||
-        /\b(why|decision|ticket|design|intent)\b/i.test(query);
+        !guides &&
+        (!!link ||
+          action === "research" ||
+          !l.model ||
+          /\b(why|decision|ticket|design|intent)\b/i.test(query));
       const specificSymbols =
         query.match(
           /\b(?:[a-z]+[A-Z]\w*|[A-Za-z]+_[A-Za-z_]\w*|[A-Za-z]+\.[A-Za-z_]\w*)\b/g,
@@ -449,7 +468,7 @@ export function startTurn(
         (s) =>
           !l.evidence.some((e) => e.text.includes(s) || e.path.includes(s)),
       );
-      if (seekContext || needsGit) {
+      if (guides || seekContext || needsGit) {
         const fresh = await evidence(l.target, query);
         if (!valid()) return;
         l.evidence = Array.from(
@@ -507,8 +526,9 @@ export function startTurn(
         repo: l.target.repo,
         learningTrack: l.target.track,
         ...(l.target.track && {
-          objective:
-            "Teach the selected track objective using the supplied pinned sources. Call out missing links in the path.",
+          objective: guides
+            ? "Teach the model documented in the supplied pinned guides. Cite the relevant guide excerpts. Use intended for documented guidance. Leave live deployment state and undocumented implementation details unresolved."
+            : "Teach the selected track objective using the supplied pinned sources. Call out missing links in the path.",
         }),
         revision: l.target.head,
         priorModel: l.model,
@@ -539,7 +559,7 @@ export function startTurn(
           }),
         ),
         format:
-          "Each sentence explaining a fact belongs in claims with evidence IDs. For every conflicting assessment copy a short exact supporting code fragment from its cited local excerpt into quote. For other assessments use an empty quote. Put assessments only in an answer to a learner in coaching modes. Put no question in Explain mode or private model preparation. A clarify turn asks only one clarifying question. No observed claims without runtime data. Use unknowns for missing evidence. For skip or hint, ask one non-leading question and leave claims and assessments empty. When a learner cites an unavailable ticket or decision, explicitly classify its intent as not verifiable, record the missing source in unknowns and ask for its link. Preserve unresolved decisions unless the learner and evidence establish agreement. Never quote private learner answers in claims. For a graph, edges use zero-based indexes into the evidenced claims. A scenario is an evidence-backed alternate path with indexes into those same steps. Otherwise use empty edges and scenarios. For a clarify turn return empty claims.",
+          "Each sentence explaining a fact belongs in claims with evidence IDs. For every conflicting assessment copy a short exact supporting passage from its cited pinned excerpt into quote. For other assessments use an empty quote. Put assessments only in an answer to a learner in coaching modes. Put no question in Explain mode or private model preparation. A clarify turn asks only one clarifying question. No observed claims without runtime data. Use unknowns for missing evidence. For skip or hint, ask one non-leading question and leave claims and assessments empty. When a learner cites an unavailable ticket or decision, explicitly classify its intent as not verifiable, record the missing source in unknowns and ask for its link. Preserve unresolved decisions unless the learner and evidence establish agreement. Never quote private learner answers in claims. For a graph, edges use zero-based indexes into the evidenced claims. A scenario is an evidence-backed alternate path with indexes into those same steps. Otherwise use empty edges and scenarios. For a clarify turn return empty claims.",
       };
       const prompt = JSON.stringify(payload);
       let out: Output | undefined;

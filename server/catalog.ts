@@ -18,6 +18,23 @@ function track(
   return { id, title, description, paths };
 }
 
+function guideTrack(
+  id: string,
+  title: string,
+  description: string,
+  ...guides: string[]
+): LearningTrack {
+  return {
+    ...track(
+      id,
+      title,
+      description,
+      ...guides.map((file) => "docs/guides/" + file + ".md"),
+    ),
+    source: "pinned-guides",
+  };
+}
+
 const repositories: {id:string;owner:string;name:string;system:string;tracks:LearningTrack[]}[] = [
   {
     "id": "demo-mono",
@@ -25,6 +42,26 @@ const repositories: {id:string;owner:string;name:string;system:string;tracks:Lea
     "name": "demo-mono",
     "system": "Demo",
     "tracks": [
+      {
+        "id": "architecture-fundamentals",
+        "title": "Architecture fundamentals",
+        "description": "Explore Architecture fundamentals",
+        "paths": [
+          "docs/guides/architecture-guidelines.md",
+          "docs/guides/communication-patterns.md"
+        ],
+        "source": "pinned-guides"
+      },
+      {
+        "id": "deployment-model",
+        "title": "Deployment model",
+        "description": "Explore Deployment model",
+        "paths": [
+          "docs/guides/deployment.md",
+          "docs/guides/release-workflows.md"
+        ],
+        "source": "pinned-guides"
+      },
       {
         "id": "billing",
         "title": "Billing routes and storage",
@@ -119,7 +156,9 @@ export async function catalog(
             ).split("\0"),
           );
           const tracks = repo.tracks.filter((t) =>
-            t.paths.some((p) => found.has(p)),
+            t.source === "pinned-guides"
+              ? found.has(t.paths[0])
+              : t.paths.some((p) => found.has(p)),
           );
           if (tracks.length)
             return {
@@ -158,5 +197,6 @@ export async function applyTrack(
     title: chosen.title,
     description: chosen.description,
     paths: chosen.paths,
+    ...(chosen.source && { source: chosen.source }),
   };
 }

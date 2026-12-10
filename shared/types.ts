@@ -9,6 +9,7 @@ export type TargetInput = {
 };
 export type TrackSelection = { repositoryId: string; trackId: string };
 export type LearningTrack = {
+  source?: "pinned-guides";
   id: string;
   title: string;
   description: string;
@@ -39,7 +40,7 @@ export type EvidenceRef = {
   observation?: { environment: string; from: string; to: string };
   anchorRevision?: string;
   id: string;
-  kind: "code" | "diff" | "test" | "context";
+  kind: "code" | "diff" | "test" | "guide" | "context";
   path: string;
   url: string | null;
   start: number;
