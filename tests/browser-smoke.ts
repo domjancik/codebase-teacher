@@ -149,6 +149,8 @@ try {
       await marked.first().waitFor({state: "hidden"});
       await p.waitForFunction(n => document.querySelectorAll(".message.learner").length === n,
         i, { timeout: 45000 });
+      await p.locator(".captions").filter({hasText: i === 1 ? /^Looking into that\.$/ : /^Let me check\.$/})
+        .waitFor({timeout:10000});
       await p.waitForFunction(n => document.querySelectorAll(".message.teacher").length === n + 1,
         i, { timeout: 175000 });
       await p.getByText("Speaking", {exact:true}).first().waitFor({ timeout: 45000 }).catch(async (error) => {

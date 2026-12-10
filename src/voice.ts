@@ -1,7 +1,11 @@
 import { request } from "./api";
 import { VoiceTurn } from "./voice-turn";
 import { speechCues } from "../shared/speech";
-export type SpokenCue = { messageId: string; index: number; text: string };
+const acknowledgments = [
+  { text: "Looking into that.", src: "/voice/looking-into-that.mp3" },
+  { text: "Let me check.", src: "/voice/let-me-check.mp3" },
+];
+export type SpokenCue = { messageId: string | null; index: number; text: string };
 export class LessonVoice {
   private token = crypto.randomUUID();
   private pc = new RTCPeerConnection();
@@ -10,6 +14,10 @@ export class LessonVoice {
   private audio?: HTMLAudioElement;
   private nextAudio?: HTMLAudioElement;
   private generation = 0;
+  private acknowledgmentTimer?: ReturnType<typeof setTimeout>;
+  private acknowledgmentTurn: string | null = null;
+  private lastAnnounced: string | null = null;
+  private nextClip = 0;
   private closed = false;
   private speaking = false;
   private listening = true;
@@ -127,7 +135,22 @@ export class LessonVoice {
     this.stream?.getAudioTracks().forEach((t) => (t.enabled = on));
     if (!this.speaking) this.state(this.idleState);
   }
+  workingTurn(active: string | null, started: boolean) {
+    if (this.acknowledgmentTurn && this.acknowledgmentTurn !== active) this.stopSpeech();
+    if (!started || !active || active === this.lastAnnounced || this.closed || !this.pc.remoteDescription) return;
+    this.lastAnnounced = active;
+    if (this.audio || this.turn.hasFloor) return;
+    this.acknowledgmentTurn = active;
+    this.acknowledgmentTimer = setTimeout(() => {
+      if (this.closed || this.turn.hasFloor || this.acknowledgmentTurn !== active) return;
+      const clip = acknowledgments[this.nextClip];
+      this.nextClip = (this.nextClip + 1) % acknowledgments.length;
+      void this.playCues(null, [clip.text], () => clip.src);
+    }, 650);
+  }
   stopSpeech() {
+    clearTimeout(this.acknowledgmentTimer);
+    this.acknowledgmentTurn = null;
     this.generation++;
     for (const audio of [this.audio, this.nextAudio]) {
       if (!audio) continue;
@@ -144,14 +167,17 @@ export class LessonVoice {
   async speak(messageId: string, markdown: string) {
     if (this.closed || this.turn.hasFloor) return;
     this.stopSpeech();
+    return this.playCues(messageId, speechCues(markdown), index =>
+      "/api/lessons/" + this.id + "/speech/" + encodeURIComponent(messageId)
+        + "/" + index + "?session=" + encodeURIComponent(this.token));
+  }
+  private async playCues(messageId: string | null, cues: string[], source: (index: number) => string) {
     const generation = this.generation;
-    const cues = speechCues(markdown);
     if (!cues.length) return;
     const prepare = (index: number) => {
       const audio = new Audio();
       audio.preload = "auto";
-      audio.src = "/api/lessons/" + this.id + "/speech/" + encodeURIComponent(messageId)
-        + "/" + index + "?session=" + encodeURIComponent(this.token);
+      audio.src = source(index);
       return audio;
     };
     const play = async (index: number, audio: HTMLAudioElement) => {
@@ -180,7 +206,7 @@ export class LessonVoice {
       const failed = () => {
         if (!current()) return;
         this.stopSpeech();
-        this.state("Speech unavailable · use text");
+        if (messageId !== null) this.state("Speech unavailable · use text");
       };
       audio.onerror = failed;
       try { await audio.play(); } catch { failed(); }

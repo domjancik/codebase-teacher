@@ -171,6 +171,7 @@ function App() {
         )
           return;
         update(n);
+        voice.current?.workingTurn(n.active, ev.type === "started" && ev.turnId === n.active);
         if (
           ev.type === "completed" &&
           voice.current &&
