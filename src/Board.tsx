@@ -7,7 +7,7 @@ import { Inline, StepText, plain } from "./Inline";
 import "./pointer.css";
 import { pointerLine, pointerTrack, type PointerTarget } from "./teacher-pointer";
 import type { SpokenCue } from "./voice";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   ChevronLeft,
@@ -28,7 +28,7 @@ function Source({ e, focus }: { e: EvidenceRef; focus?: PointerTarget }) {
   const lineIndex = useMemo(() => focus && pointing ? pointerLine(e.text, focus.literals) : undefined,
     [e.text, focus, pointing]);
   const pre = useRef<HTMLPreElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const viewport = pre.current;
     if (!viewport || lineIndex === undefined) return;
     const row = viewport.children[lineIndex]?.getBoundingClientRect();
@@ -164,17 +164,51 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
     );
     return () => clearTimeout(timer);
   }, [scene?.id, shownStep, manual, l.id, l.partial?.sceneId]);
-  useEffect(() => {
-    if (!target || (manual && !speaking?.pointing)) return;
-    const element = body.current?.querySelector("[data-teacher-pointer]");
-    const viewport = body.current?.closest(".boardScroll");
-    if (!element || !viewport) return;
-    const item = element.getBoundingClientRect();
-    const area = viewport.getBoundingClientRect();
-    if (item.height && (item.bottom <= area.top || item.top >= area.bottom)) {
-      viewport.scrollTop += item.top - area.top - Math.max(12, (area.height - item.height) / 2);
+  const marker = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const dot = marker.current;
+    const board = body.current;
+    const element = board?.querySelector("[data-teacher-pointer]");
+    if (!dot || !board) return;
+    if (!target || !element) {
+      dot.removeAttribute("data-active");
+      return;
     }
-  }, [target, manual, speaking?.pointing]);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const viewport = board.closest(".boardScroll");
+    const item = element.getBoundingClientRect();
+    if (viewport && (!manual || speaking?.pointing)) {
+      const area = viewport.getBoundingClientRect();
+      if (item.height && (item.bottom <= area.top || item.top >= area.bottom)) {
+        viewport.scrollBy({
+          top: item.top - area.top - Math.max(12, (area.height - item.height) / 2),
+          behavior: reduced ? "instant" : "smooth",
+        });
+      }
+    }
+    const pre = element.closest("pre");
+    const place = () => {
+      const bounds = board.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      const clip = pre?.getBoundingClientRect();
+      const x = (clip?.left ?? box.left) - bounds.left;
+      const y = box.top - bounds.top + Math.min(36, box.height / 2);
+      dot.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      dot.toggleAttribute("data-active", !!box.height &&
+        (!clip || (box.bottom > clip.top && box.top < clip.bottom)));
+    };
+    // The first cue appears in place. Later cues travel from the last position.
+    dot.toggleAttribute("data-travel", !!dot.style.transform);
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(board);
+    observer.observe(element);
+    pre?.addEventListener("scroll", place);
+    return () => {
+      observer.disconnect();
+      pre?.removeEventListener("scroll", place);
+    };
+  }, [target, manual, speaking?.pointing, scene?.id, zoom, scenario, source]);
   if (!scene)
     return (
       <div className="emptyBoard">
@@ -238,6 +272,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
   }
   return (
     <div className="boardBody" ref={body}>
+      {pointerEnabled && <span key={scene.id} className="teacherMarker" ref={marker} aria-hidden="true" />}
       <div className="boardNav">
         <select
           aria-label="Board scene"
@@ -459,7 +494,7 @@ function Graph({
       return (
         <button type="button" aria-pressed={step.id === stepId} data-teacher-pointer={pointed ? "node" : undefined}
           onClick={() => select(step.id)} title={plain(step.label)}>
-          {pointed && <MousePointer2 size={14} aria-hidden="true" />} {step.node || <Inline text={step.label} />}
+          {step.node || <Inline text={step.label} />}
         </button>
       );
     };

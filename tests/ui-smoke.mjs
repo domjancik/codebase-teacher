@@ -291,6 +291,14 @@ try {
     .waitFor();
   const pointed = p.locator('.flowStop[data-teacher-pointer="handoff"] strong');
   assert.deepEqual(await pointed.allTextContents(),["Handler"]);
+  const marker = p.locator(".teacherMarker[data-active]");
+  await marker.waitFor();
+  await p.evaluate(() => {
+    window.pointerMoves = [];
+    document.querySelector(".teacherMarker").addEventListener("transitionrun", event => {
+      if (event.propertyName === "transform") window.pointerMoves.push(event.propertyName);
+    });
+  });
   await p.evaluate(() => nowAudio.onended());
   lesson.partial.pointing.push({stop:1,text:"Here is the ending.",evidence:["src"]});
   lesson.partial.text += "\n\nHere is the ending.";
@@ -301,6 +309,14 @@ try {
     .filter({ hasText: "Here is the ending." })
     .waitFor();
   assert.deepEqual(await pointed.allTextContents(),["Queue"]);
+  await p.waitForFunction(() => window.pointerMoves.length === 1);
+  await marker.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  const dot = await marker.boundingBox();
+  const stop = await p.locator(".flowStop[data-teacher-pointer]").boundingBox();
+  assert.ok(Math.abs(dot.x + dot.width / 2 - stop.x) < 1);
+  await p.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await marker.evaluate(el => getComputedStyle(el).transitionDuration), "0s");
+  await p.emulateMedia({reducedMotion:"no-preference"});
   lesson.messages.push(lesson.partial);
   delete lesson.partial;
   lesson.seq++;
