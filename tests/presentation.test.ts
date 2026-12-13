@@ -112,3 +112,24 @@ test("materials and exact scenario restore from links within the same lesson", (
   params.set("scenario", "0");
   assert.equal(linkedView(lesson, params)?.scenario, undefined);
 });
+
+import { guideFocus, guideMaterial, guideSentence, stepPassage } from "../src/guide-focus";
+
+test("walkthrough stops sharing a claim focus different cited Markdown passages", () => {
+  const first={...evidence[0],id:"ci",text:"Builds\nPush to `main` creates `main-<number>`."};
+  const sentence="The current tag and incoming tag must both match `main` or `main-*`.";
+  const second={...first,id:"dev",text:"Dev\nSome context. "+sentence+" More detail.\n\nPush to `main` creates a release."};
+  const scene={...graph,steps:[{...steps[0],evidence:["ci","dev"]}]};
+  const message={sceneId:scene.id,pointing:[
+    {stop:0,text:"CI builds `main-<number>`.",evidence:["ci"]},
+    {stop:1,text:"Both current and incoming tags match `main` or `main-*`.",evidence:["dev"]},
+  ]} as import("../shared/types").Message;
+  const a=stepPassage(scene,steps[0].id,0,message);
+  const b=stepPassage(scene,steps[0].id,1,message);
+  assert.equal(guideMaterial(second,a,[first,second]),first);
+  assert.equal(guideMaterial(first,b,[first,second]),second);
+  assert.equal(guideFocus(second.text,b!.label)?.index,1);
+  assert.equal(guideSentence(second.text.split("\n")[1],b!.label),sentence);
+  assert.equal(guideFocus(second.text,"What about `main`?"),undefined);
+  assert.equal(guideMaterial(second,a,[{...first,revision:"unrelated"},second]),second);
+});

@@ -1,4 +1,5 @@
-import {ConfigExamples,useConfigExamples} from "./ConfigExamples";
+import { guideMaterial, stepPassage } from "./guide-focus";
+import { ConfigExamples, useConfigExamples } from "./ConfigExamples";
 import { FloatingNote } from "./FloatingNote";
 import { lessonFields } from "./location";
 import { ScenePanel, type Ask, type Walk, type Seek } from "./ScenePanel";
@@ -74,7 +75,9 @@ export function Board({
   );
   const [positions, setPositions] = useState<Record<string, Position>>(() => {
     const saved = restorePositions(l.board, pins, l.view?.positions ?? "");
-    if (l.view) delete saved[l.view.scene];
+    // Keep the linked stop when the first live snapshot carries an older saved view.
+    const linked = l.board.find((scene) => scene.id === l.view?.scene);
+    if (linked) saved[linked.id] = startAt(linked, l);
     return saved;
   });
   const at = encodePositions(positions, pins);
@@ -88,13 +91,6 @@ export function Board({
       ? l.partial
       : l.messages.find((m) => m.id === spokenCue.messageId)
     : undefined;
-  const activeMessage =
-    speaking ??
-    l.partial ??
-    l.messages
-      .slice()
-      .reverse()
-      .find((m) => m.role === "teacher" && !m.failure && !m.superseded);
   const primary =
     l.board.find((s) => s.id === manual) ??
     (pins.includes("scene:" + speaking?.sceneId)
@@ -143,7 +139,7 @@ export function Board({
       : routeFor(primary, scenario).steps[position.index]
     )?.id;
   const preview = primary?.id.startsWith("draft-");
-  const examples = useConfigExamples(l,primary);
+  const examples = useConfigExamples(l, primary);
   useEffect(() => {
     if (!primary || !shownStep || preview) return;
     const view = {
@@ -174,11 +170,38 @@ export function Board({
   function pin(key: string) {
     setPins((old) => (old.includes(key) ? old : [...old, key]));
   }
-  const suggested =
-    activeMessage?.sceneId === primary?.id ||
-    activeMessage?.sceneId === narrated?.id
-      ? (activeMessage?.materials ?? [])
-      : [];
+  const activeMessage =
+    (speaking?.sceneId === narrated?.id ? speaking : undefined) ??
+    (l.partial?.sceneId === primary?.id ? l.partial : undefined) ??
+    l.messages
+      .slice()
+      .reverse()
+      .find(
+        (m) =>
+          m.role === "teacher" &&
+          !m.failure &&
+          !m.superseded &&
+          m.sceneId === primary?.id &&
+          (m.scenario ?? 0) === (scenario ?? 0),
+      );
+  const passage = useMemo(
+    () => primary && stepPassage(primary, shownStep, stop, activeMessage),
+    [primary, shownStep, stop, activeMessage],
+  );
+  const suggested = useMemo(
+    () =>
+      (activeMessage?.materials ?? []).map((key) => {
+        const ref = l.evidence.find((e) => "source:" + e.id === key);
+        if (
+          !ref ||
+          ref.kind !== "guide" ||
+          activeMessage?.sceneId !== primary?.id
+        )
+          return key;
+        return "source:" + guideMaterial(ref, passage, l.evidence).id;
+      }),
+    [activeMessage, primary, passage, l.evidence],
+  );
   const extras = materialsFor(l, [
     ...pins,
     ...suggested.filter((k) => !dismissed.includes(activeMessage!.id + k)),
@@ -193,7 +216,19 @@ export function Board({
   const spotlight =
     target?.source && extras.includes("source:" + target.source)
       ? target.source
-      : undefined;
+      : target &&
+        suggested
+          .map((k) =>
+            l.evidence.find(
+              (e) => e.kind === "guide" && "source:" + e.id === k,
+            ),
+          )
+          .find(
+            (e) =>
+              e &&
+              extras.includes("source:" + e.id) &&
+              target.evidence.includes(e.id),
+          )?.id;
   const [bubble, setBubble] = useState<HTMLDivElement | null>(null);
   const marker = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -311,7 +346,9 @@ export function Board({
         l={l}
         p={p}
         focus={focus}
-        bubble={teacher && !spotlight && presenterScene === scene ? bubble : null}
+        bubble={
+          teacher && !spotlight && presenterScene === scene ? bubble : null
+        }
         caption={!spotlight && presenterScene === scene ? caption : undefined}
         change={(next) => {
           if (scene === narrated && speaking) onInterrupt?.();
@@ -340,7 +377,11 @@ export function Board({
       {teacher && (
         <FloatingNote teacher={teacher} contextual={!!target}>
           <div className="nearNote" ref={setBubble}>
-            {caption && <div className="captions" aria-live="polite">{caption}</div>}
+            {caption && (
+              <div className="captions" aria-live="polite">
+                {caption}
+              </div>
+            )}
           </div>
         </FloatingNote>
       )}
@@ -434,9 +475,6 @@ export function Board({
       )}
       <div className="materialGrid">
         <div className="primaryMaterial">{panel(primary)}</div>
-        {!!examples?.length && <ConfigExamples examples={examples}
-          active={narrated===primary && target?.stepId || shownStep}
-          pointing={!!target && narrated===primary && !!target.stepId}/>}
         {extras.map((key) => {
           const scene = l.board.find((s) => "scene:" + s.id === key);
           const ref = l.evidence.find((e) => "source:" + e.id === key);
@@ -479,19 +517,28 @@ export function Board({
                 <Source
                   e={ref}
                   selected={
-                    primary.steps.find(
-                      (s) => s.id === shownStep && s.evidence.includes(ref.id),
-                    )?.label
+                    passage?.evidence.includes(ref.id)
+                      ? passage.label
+                      : undefined
                   }
                   focus={
                     !spotlight || ref.id === spotlight ? target : undefined
                   }
                 />
               )}
-              {ref && ref.id === spotlight && !teacher && caption && <div className="captions">{caption}</div>}
+              {ref && ref.id === spotlight && !teacher && caption && (
+                <div className="captions">{caption}</div>
+              )}
             </section>
           );
         })}
+        {!!examples?.length && (
+          <ConfigExamples
+            examples={examples}
+            active={(narrated === primary && target?.stepId) || shownStep}
+            pointing={!!target && narrated === primary && !!target.stepId}
+          />
+        )}
       </div>
     </div>
   );

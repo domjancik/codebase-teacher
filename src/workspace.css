@@ -524,3 +524,31 @@
 @media (prefers-reduced-motion:reduce) {
   .board > .floatingNote { transition:none; }
 }
+.passageBar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:3px 10px;
+  background:var(--accent-soft);
+  color:var(--accent-ink);
+  font-size:var(--fs-meta);
+}
+.passageBar button { font-size:var(--fs-meta); font-weight:600; }
+.source .passageBar:has([aria-expanded="false"]) + pre {
+  padding:0;
+  max-height:min(48dvh,460px);
+}
+.source .passageBar:has([aria-expanded="false"]) + pre [data-selected-line] {
+  padding-block:10px;
+  background:var(--code);
+}
+.passageBar + pre mark {
+  background:#ffdf88;
+  color:#203023;
+  box-decoration-break:clone;
+  -webkit-box-decoration-break:clone;
+}
+.passageBar:has([aria-expanded="false"]) + pre mark {
+  background:transparent;
+  color:#ffdf88;
+}

@@ -64,6 +64,8 @@ Tap a dotted term such as **Argo Events** in a teacher reply for a built-in defi
 
 ### Teaching board
 
+When a walkthrough cites a Markdown guide, the board uses the selected stop’s wording to locate the relevant passage. **Show context** expands the pinned excerpt and **Focus line** returns to the match. The source link opens that line at the pinned revision. If the match is ambiguous, the board keeps the broader excerpt visible.
+
 
 
 **Add material** opens another scene or evidence excerpt beside the lesson. Use the evidence buttons for the current step to add its exact sources. **Keep on board** retains a teacher suggestion across turns. **Pin scene** holds the main view while the teacher works elsewhere. **Follow teacher** resumes navigation. Use **Make primary** to work from a companion diagram. Removing a material leaves the lesson history intact.

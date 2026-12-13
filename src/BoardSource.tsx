@@ -1,3 +1,4 @@
+import { guideFocus, guideSentence } from "./guide-focus";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MousePointer2, Code2, Link2 } from "lucide-react";
 import { evidenceBasis } from "../shared/evidence";
@@ -17,6 +18,13 @@ export function Source({
   const pointing = focus?.evidence.includes(e.id);
   const highlighted = useMemo(() => {
     const lines = new Set<number>();
+    if (e.kind === "guide" && selected) {
+      const best = guideFocus(e.text, selected);
+      if (best) {
+        lines.add(best.index);
+        return lines;
+      }
+    }
     if (!focus && selected) {
       for (const match of selected.matchAll(
         /[“"]([^"”\n]{12,})[”"]|`([^`\n]+)`/g,
@@ -36,19 +44,32 @@ export function Source({
       }
     }
     return lines;
-  }, [e.text, focus, pointing, selected]);
+  }, [e.kind, e.text, focus, pointing, selected]);
   const lineIndex = highlighted.values().next().value;
+  const [expanded, setExpanded] = useState(false);
+  const focused = e.kind === "guide" && lineIndex !== undefined;
+  const compact = focused && !expanded;
+  const lineNumber = focused ? e.start + lineIndex : undefined;
+  const sourceUrl =
+    lineNumber && e.url?.includes("#L")
+      ? e.url.replace(/#L.*$/, "#L" + lineNumber)
+      : e.url;
   const pre = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => {
     const viewport = pre.current;
     if (!viewport || lineIndex === undefined) return;
-    const row = viewport.children[lineIndex]?.getBoundingClientRect();
+    const row = viewport
+      .querySelector("[data-selected-line]")
+      ?.getBoundingClientRect();
     const area = viewport.getBoundingClientRect();
     if (row && (row.top < area.top || row.bottom > area.bottom)) {
-      viewport.scrollTop += row.top - area.top - (area.height - row.height) / 2;
+      viewport.scrollTop +=
+        row.top - area.top - Math.max(0, (area.height - row.height) / 2);
     }
-  }, [e.id, lineIndex, split]);
+  }, [e.id, lineIndex, split, compact]);
   const lines = e.text.split("\n");
+  const sentence =
+    focused && selected ? guideSentence(lines[lineIndex], selected) : undefined;
   return (
     <section
       className="source"
@@ -81,46 +102,78 @@ export function Source({
           <span>After</span>
         </div>
       )}
-      <pre ref={pre} className={split ? "splitDiff" : ""}>
-        {lines.map((line, i) => (
-          <div
-            key={i}
-            data-selected-line={highlighted.has(i) || undefined}
-            data-teacher-pointer={
-              pointing && highlighted.has(i) ? "line" : undefined
-            }
-            className={
-              e.kind === "diff"
-                ? line.startsWith("+")
-                  ? "add"
-                  : line.startsWith("-")
-                    ? "del"
-                    : line.startsWith("@@")
-                      ? "hunk"
-                      : ""
-                : ""
-            }
+      {focused && (
+        <div className="passageBar">
+          <strong>Line {lineNumber}</strong>
+          <button
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
           >
-            {!split && <i>{e.kind === "diff" ? "" : e.start + i}</i>}
-            {split && !line.startsWith("+") && <code>{line}</code>}
-            {(!split || !line.startsWith("-")) && (
-              <code>
-                {line
-                  .split(
-                    /(\b(?:return|await|async|function|const|class|if|else|export|import|def|raise|throw|true|false)\b|"[^"]*"|'[^']*')/g,
-                  )
-                  .map((s, j) => (
-                    <span key={j} className={j % 2 ? "token" : ""}>
-                      {s}
-                    </span>
-                  ))}
-              </code>
-            )}
-          </div>
-        ))}
+            {expanded ? "Focus line" : "Show context"}
+          </button>
+        </div>
+      )}
+      <pre ref={pre} className={split ? "splitDiff" : ""}>
+        {lines.map(
+          (line, i) =>
+            (!compact || highlighted.has(i)) && (
+              <div
+                key={i}
+                data-selected-line={highlighted.has(i) || undefined}
+                data-teacher-pointer={
+                  pointing && highlighted.has(i) ? "line" : undefined
+                }
+                className={
+                  e.kind === "diff"
+                    ? line.startsWith("+")
+                      ? "add"
+                      : line.startsWith("-")
+                        ? "del"
+                        : line.startsWith("@@")
+                          ? "hunk"
+                          : ""
+                    : ""
+                }
+              >
+                {!split && <i>{e.kind === "diff" ? "" : e.start + i}</i>}
+                {split && !line.startsWith("+") && <code>{line}</code>}
+                {(!split || !line.startsWith("-")) && (
+                  <code>
+                    {sentence && i === lineIndex ? (
+                      <>
+                        {compact
+                          ? line.startsWith(sentence)
+                            ? ""
+                            : "… "
+                          : line.slice(0, line.indexOf(sentence))}
+                        <mark>{sentence}</mark>
+                        {compact
+                          ? line.endsWith(sentence)
+                            ? ""
+                            : " …"
+                          : line.slice(
+                              line.indexOf(sentence) + sentence.length,
+                            )}
+                      </>
+                    ) : (
+                      line
+                        .split(
+                          /(\b(?:return|await|async|function|const|class|if|else|export|import|def|raise|throw|true|false)\b|"[^"]*"|'[^']*')/g,
+                        )
+                        .map((s, j) => (
+                          <span key={j} className={j % 2 ? "token" : ""}>
+                            {s}
+                          </span>
+                        ))
+                    )}
+                  </code>
+                )}
+              </div>
+            ),
+        )}
       </pre>
-      {e.url && (
-        <a href={e.url} target="_blank" rel="noreferrer">
+      {sourceUrl && (
+        <a href={sourceUrl} target="_blank" rel="noreferrer">
           <Link2 size={13} />
           Open pinned source
         </a>
