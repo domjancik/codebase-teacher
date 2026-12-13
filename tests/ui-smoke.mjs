@@ -314,6 +314,21 @@ try {
     await p.evaluate(() => document.documentElement.scrollWidth),
     390,
   );
+  lesson.messages.unshift(...Array.from({length:40}, (_,i)=>({
+    role:"learner", id:"history-"+i, text:"Earlier question "+i, evidence:[]
+  })));
+  lesson.seq++;
+  await emit();
+  await p.locator(".conversation .message").nth(40).waitFor();
+  for (const [width,height] of [[1360,900],[740,390],[390,844]]) {
+    await p.setViewportSize({width,height});
+    await msg.waitFor();
+    assert.ok(await p.evaluate(()=>{
+      const chat=document.querySelector(".conversation");
+      return chat.scrollHeight>chat.clientHeight &&
+        document.documentElement.scrollHeight===innerHeight && scrollY===0;
+    }), "Only the conversation should scroll at "+width+"×"+height);
+  }
   const switching = p.waitForRequest((r) => r.url().endsWith("/provider"));
   await p.getByLabel("Runner", { exact: true }).selectOption("claude");
   await switching;

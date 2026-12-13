@@ -266,6 +266,8 @@ nav {
   display: flex;
   flex-direction: column;
   background: var(--rail-bg);
+  /* Keep controls reachable when the rail is shorter than the composer. */
+  overflow-y: auto;
 }
 .divider {
   background: var(--line);
@@ -282,6 +284,8 @@ nav {
 
 /* ---- Conversation --------------------------------------------------------- */
 .conversation {
+  /* Contain absolutely positioned speaker labels inside the scroll area. */
+  position: relative;
   flex: 1;
   min-height: 80px;
   overflow: auto;
