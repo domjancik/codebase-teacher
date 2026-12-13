@@ -335,6 +335,8 @@ try {
   const overlay = p.locator(".board > .floatingNote");
   await overlay.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
   const verifyClearBoard = async () => {
+    await p.waitForFunction(() => !document.querySelector(".floatingNote").getAnimations()
+      .some(a => a.effect.getKeyframes().some(k => k.transform)));
     assert.ok(await overlay.evaluate(el=>{
       const note = el.getBoundingClientRect();
       return [...document.querySelectorAll(".flowFrame,.teachingMap,.source")].every(node=>{
@@ -438,6 +440,34 @@ try {
   await overlay.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
   assert.ok((await overlay.boundingBox()).x < bubble.x);
   await verifyClearBoard();
+  // Force a trip to the header and reverse it midway through the glide.
+  await overlay.evaluate(async el => {
+    const board = el.closest(".board");
+    const figure = el.querySelector(".floatingFigure");
+    const pose = () => {
+      const r = figure.getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2, r.width];
+    };
+    const near = (a,b) => a.every((v,i) => Math.abs(v-b[i]) < 2);
+    const blocker = document.createElement("div");
+    blocker.className = "source";
+    blocker.style.cssText = "position:absolute;inset:0;opacity:0";
+    const home = pose();
+    board.append(blocker);
+    board.dispatchEvent(new Event("scroll"));
+    if (!el.hasAttribute("data-parked") || !near(home, pose())) throw Error("Jump on departure");
+    for (const node of [el,figure]) {
+      const a = node.getAnimations().find(a => a.effect.getKeyframes().some(k => k.transform));
+      a.currentTime = a.effect.getTiming().duration / 2;
+    }
+    const midway = pose();
+    if (near(home, midway) || midway[2] <= 46) throw Error("Missing intermediate pose");
+    blocker.remove();
+    board.dispatchEvent(new Event("scroll"));
+    if (!near(midway, pose())) throw Error("Jump on redirection");
+    await Promise.all(el.getAnimations({subtree:true}).filter(a=>a.effect.getKeyframes().some(k=>k.transform) && a.effect.getTiming().iterations===1).map(a => a.finished));
+    if (!near(home, pose())) throw Error("Teacher missed home "+home+" vs "+pose());
+  });
   // Attach two sources and a second diagram while keeping the original route.
   lesson.evidence.push({...lesson.evidence[0],id:"test",kind:"test",path:"handler.test.ts",text:"expect(accept()).toBe(202)"});
   lesson.board.push({

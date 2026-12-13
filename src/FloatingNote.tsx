@@ -2,6 +2,25 @@ import { placeNote } from "./note-placement";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+type Pose = { x: number; y: number; size: number };
+
+function moveTeacher(el: HTMLElement, figure: HTMLElement, from: Pose, to: Pose) {
+  const dx = from.x - to.x, dy = from.y - to.y;
+  const timing = {
+    duration: Math.min(850, 360 + Math.hypot(dx, dy) * 0.55),
+    easing: "cubic-bezier(.25,.55,.25,1)",
+  };
+  const travel = el.animate([
+    { transform: `translate(${dx}px,${dy}px)` },
+    { transform: "translate(0px,0px)" },
+  ], timing);
+  const resize = figure.animate([
+    { transform: `scale(${from.size / to.size})` },
+    { transform: "scale(1)" },
+  ], timing);
+  return { from, travel, resize };
+}
+
 // The board owns the overlay so nested maps and source panes can't clip it.
 export function FloatingNote({
   children,
@@ -16,7 +35,8 @@ export function FloatingNote({
   const note = useRef<HTMLDivElement>(null);
   const [visiting, visit] = useState(contextual);
   const lastTarget = useRef<DOMRect | undefined>(undefined);
-  const motion = useRef<Animation | undefined>(undefined);
+  const destination = useRef<Pose | undefined>(undefined);
+  const motion = useRef<ReturnType<typeof moveTeacher> | undefined>(undefined);
   useLayoutEffect(() => {
     if (contextual) return visit(true);
     // Audio clips clear the spoken cue briefly between sentences.
@@ -79,24 +99,27 @@ export function FloatingNote({
       const anchor = pointed
         ? { ...bounds, left: pointed.left, right: pointed.right, top: markerY, bottom: markerY }
         : bounds;
-      const previous = el.getBoundingClientRect();
-      const previousTransform = el.style.transform;
-      const wasParked = el.hasAttribute("data-parked");
+      const robot = el.querySelector<HTMLElement>(".floatingFigure");
+      const teacher = el.querySelector<HTMLElement>(".lessonTeacher");
+      if (!robot || !teacher) return;
+      const center = () => ({
+        x: teacher.offsetLeft + robot.offsetLeft + robot.offsetWidth / 2,
+        y: teacher.offsetTop + robot.offsetTop + robot.offsetHeight / 2,
+      });
       el.removeAttribute("data-compact");
       el.removeAttribute("data-parked");
       el.removeAttribute("data-solo");
       const fit = () => {
-        if (!el.hasAttribute("data-compact") && el.scrollHeight > el.clientHeight + 1) return;
+        // Animated scale contributes to scrollHeight. Check the unscaled
+        // layout boxes so a shrinking figure cannot force compact mode.
+        if (!el.hasAttribute("data-compact") && Array.from(el.children).some(child =>
+          child instanceof HTMLElement && (child.offsetTop < 0 ||
+            child.offsetTop + child.offsetHeight > el.clientHeight + 1)
+        )) return;
         // The caption can change width between sentences. Keep the robot
         // anchored and use the entire overlay for collision checks.
-        const robot = el.querySelector<HTMLElement>(".floatingFigure");
-        const teacher = el.querySelector<HTMLElement>(".lessonTeacher");
-        const focus = robot && teacher && {
-          x: teacher.offsetLeft + robot.offsetLeft + robot.offsetWidth / 2,
-          y: teacher.offsetTop + robot.offsetTop + robot.offsetHeight / 2,
-        };
         return placeNote(bounds, anchor, obstacles, el.offsetWidth, el.offsetHeight,
-          focus || undefined, pointed ? 5 : 10);
+          center(), pointed ? 5 : 10);
       };
       let pos = fit();
       if (!pos && !visiting) {
@@ -109,42 +132,33 @@ export function FloatingNote({
       }
       // When the entire viewport is occupied, park in the logo slot.
       el.toggleAttribute("data-parked", !pos);
-      el.style.transform = pos
-        ? `translate(${pos.x - box.left}px,${pos.y - box.top}px)`
+      // Keep the layout translation independent of the animated displacement.
+      el.style.translate = pos
+        ? `${pos.x - box.left}px ${pos.y - box.top}px`
         : "none";
-      if (
-        previousTransform &&
-        (el.style.transform !== previousTransform || wasParked !== !pos)
-      ) {
-        motion.current?.cancel();
-        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        const next = el.getBoundingClientRect();
-        const left = Math.min(previous.left, next.left),
-          right = Math.max(previous.right, next.right);
-        const top = Math.min(previous.top, next.top),
-          bottom = Math.max(previous.bottom, next.bottom);
-        const clear =
-          pos &&
-          !wasParked &&
-          !obstacles.some(
-            (r) =>
-              r.left < right &&
-              r.right > left &&
-              r.top < bottom &&
-              r.bottom > top,
-          );
-        motion.current = clear
-          ? el.animate(
-              [
-                {
-                  transform: `translate(${previous.left - box.left}px,${previous.top - box.top}px)`,
-                },
-                { transform: el.style.transform },
-              ],
-              { duration: 520, easing: "cubic-bezier(.22,.75,.25,1)" },
-            )
-          : el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
-      }
+      const originX = pos?.x ?? el.offsetLeft;
+      const originY = pos?.y ?? el.offsetTop;
+      const face = center();
+      const next = { x: originX + face.x, y: originY + face.y, size: robot.offsetWidth };
+      const last = destination.current;
+      destination.current = next;
+      if (!last || !next.size || (last.x === next.x && last.y === next.y && last.size === next.size)) return;
+
+      // Layout may already have changed. Recover the displayed position from
+      // the eased timeline so a new cue can redirect an unfinished glide.
+      const flight = motion.current;
+      const progress = flight?.travel.effect?.getComputedTiming().progress ?? 1;
+      const remaining = 1 - progress;
+      const start = flight ? {
+        x: last.x + (flight.from.x - last.x) * remaining,
+        y: last.y + (flight.from.y - last.y) * remaining,
+        size: last.size + (flight.from.size - last.size) * remaining,
+      } : last;
+      flight?.travel.cancel();
+      flight?.resize.cancel();
+      motion.current = matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? undefined
+        : moveTeacher(el, robot, start, next);
     };
     place();
     const resize = new ResizeObserver(place);
