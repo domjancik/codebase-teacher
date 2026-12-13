@@ -192,6 +192,7 @@ export function Board({
     target?.source && extras.includes("source:" + target.source)
       ? target.source
       : undefined;
+  const [bubble, setBubble] = useState<HTMLDivElement | null>(null);
   const marker = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const dot = marker.current;
@@ -307,7 +308,7 @@ export function Board({
         l={l}
         p={p}
         focus={focus}
-        teacher={!spotlight && presenterScene === scene ? teacher : undefined}
+        bubble={teacher && !spotlight && presenterScene === scene ? bubble : null}
         caption={!spotlight && presenterScene === scene ? caption : undefined}
         change={(next) => {
           if (scene === narrated && speaking) onInterrupt?.();
@@ -333,6 +334,13 @@ export function Board({
   }
   return (
     <div className="boardBody studio" ref={body}>
+      {teacher && (
+        <FloatingNote teacher={teacher} contextual={!!target}>
+          <div className="nearNote" ref={setBubble}>
+            {caption && <div className="captions" aria-live="polite">{caption}</div>}
+          </div>
+        </FloatingNote>
+      )}
       {pointerEnabled && (
         <span className="teacherMarker" ref={marker} aria-hidden="true" />
       )}
@@ -474,16 +482,7 @@ export function Board({
                   }
                 />
               )}
-              {ref && ref.id === spotlight && (teacher ? (
-                <FloatingNote>
-                  {teacher}
-                  {caption && (
-                    <div className="captions" aria-live="polite">
-                      {caption}
-                    </div>
-                  )}
-                </FloatingNote>
-              ) : caption && <div className="captions">{caption}</div>)}
+              {ref && ref.id === spotlight && !teacher && caption && <div className="captions">{caption}</div>}
             </section>
           );
         })}

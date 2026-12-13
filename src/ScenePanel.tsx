@@ -1,4 +1,4 @@
-import { FloatingNote } from "./FloatingNote";
+import { createPortal } from "react-dom";
 import { TeachingMap } from "./TeachingMap";
 import { Flow } from "./Flow";
 import { Source } from "./BoardSource";
@@ -32,7 +32,7 @@ export function ScenePanel({
   l,
   p,
   focus,
-  teacher,
+  bubble,
   caption,
   change,
   pin,
@@ -45,7 +45,7 @@ export function ScenePanel({
   scene: BoardScene;
   l: Lesson;
   p: Position;
-  teacher?: React.ReactNode;
+  bubble: HTMLDivElement | null;
   focus?: PointerTarget;
   caption?: string;
   change: (p: Position) => void;
@@ -241,12 +241,8 @@ export function ScenePanel({
               <button onClick={() => pick(index)}>Listen from here</button>
             )}
           </div>
-          {teacher ? (
-            <FloatingNote>
-              {teacher}
-              {caption ? <div className="captions" aria-live="polite">{caption}</div>
-                : layout !== "comparison" && <StepText text={label} />}
-            </FloatingNote>
+          {bubble ? (
+            !caption && layout !== "comparison" && createPortal(<StepText text={label} />, bubble)
           ) : caption ? (
             <div className="nearNote captions" aria-live="polite">{caption}</div>
           ) : layout !== "comparison" && <StepText text={label} />}

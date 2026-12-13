@@ -339,6 +339,9 @@ try {
     }), "Teacher must leave all visible materials unobstructed");
   };
   await verifyClearBoard();
+  assert.equal(await overlay.getAttribute("data-position"), "context");
+  assert.equal(await overlay.locator(".nearNote .lessonTeacher").count(),0);
+  assert.equal(await overlay.locator(".lessonTeacher + .nearNote").count(),1);
   const bubble = await overlay.boundingBox();
   const center = { x:bubble.x+bubble.width/2, y:bubble.y+bubble.height/2 };
   const reveal = async (selector, open) => {
@@ -402,7 +405,12 @@ try {
     }),
   );
   await p.getByTitle("Resume narration").waitFor();
-  await p.waitForTimeout(2100);
+  await p.locator('.floatingNote[data-position="home"]').waitFor();
+  await p.waitForTimeout(1050);
+  await verifyClearBoard();
+  assert.ok((await overlay.boundingBox()).x < bubble.x, "Teacher returns toward the left corner");
+
+  await p.waitForTimeout(1050);
   await p.evaluate(() =>
     channel.onmessage({
       data: JSON.stringify({
@@ -414,7 +422,16 @@ try {
     }),
   );
   await p.getByTitle("Pause narration").waitFor();
+  await p.locator('.floatingNote[data-position="context"]').waitFor();
   assert.equal(events.length, 3);
+  await p.waitForTimeout(600);
+  await p.evaluate(() => nowAudio.onended());
+  await p.locator('.floatingNote[data-position="home"]').waitFor();
+  await p.waitForFunction(()=>document.querySelector(".floatingNote").getAnimations().some(
+    a=>a.effect.getKeyframes().some(k=>k.transform)));
+  await overlay.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+  assert.ok((await overlay.boundingBox()).x < bubble.x);
+  await verifyClearBoard();
   // Attach two sources and a second diagram while keeping the original route.
   lesson.evidence.push({...lesson.evidence[0],id:"test",kind:"test",path:"handler.test.ts",text:"expect(accept()).toBe(202)"});
   lesson.board.push({

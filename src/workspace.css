@@ -275,7 +275,7 @@
   min-width: 0;
 }
 .lessonTeacher {
-  flex: 0 0 80px;
+  flex: 0 0 112px;
   text-align: center;
 }
 .lessonTeacher button {
@@ -464,16 +464,28 @@
   z-index:4;
   inset:0 auto auto 0;
   width:fit-content;
-  max-width:min(390px, 70%);
+  max-width:min(460px, 84%);
   max-height: min(360px, 55%);
-  overflow:hidden;
   display:flex;
-  align-items:center;
+  align-items:flex-end;
   pointer-events:none;
-  padding:12px 18px 12px 10px;
-  background:var(--paper);
-  box-shadow:0 10px 32px #1f352922;
+  gap:0;
+  padding:4px;
 }
+.floatingNote .nearNote {
+  margin-bottom:28px;
+  border-radius:18px 18px 18px 4px;
+  background:var(--paper);
+  box-shadow:0 6px 16px #1f35291a;
+}
+.floatingNote .nearNote:empty { display:none; }
+.floatingNote .lessonTeacher { position:relative; }
+.floatingNote .lessonTeacher .status {
+  border-radius:16px;
+  background:var(--paper);
+  padding:3px 7px;
+}
+.floatingNote .lessonTeacher button { background:var(--paper); border-radius:50%; }
 .floatingNote .lessonTeacher button {
   position:absolute;
   right:1px;
@@ -482,7 +494,7 @@
   height:24px;
   pointer-events:auto;
 }
-.floatingFigure { width:80px; height:88px; }
+.floatingFigure { width:112px; height:122px; }
 .floatingNote .stepText, .floatingNote .captions {
   font-size:var(--fs-read);
   padding-right:6px;
@@ -493,6 +505,7 @@
   padding:0;
   border-radius:14px;
 }
+.floatingNote[data-compact] .lessonTeacher { flex-basis:100%; }
 .floatingNote[data-compact] > :not(.lessonTeacher),
 .floatingNote[data-compact] .status { display:none; }
 .floatingNote[data-compact] .floatingFigure { width:52px; height:56px; }
@@ -505,6 +518,7 @@
   border:none;
   box-shadow:none;
   border-radius:0;
+  background:var(--paper);
 }
 .floatingNote[data-parked] .floatingFigure { width:46px; height:46px; }
 @media (prefers-reduced-motion:reduce) {
