@@ -60,6 +60,8 @@ Select **Turn 4 of 12** (for example) to browse the conversation by prompt and r
 
 In a tracked **Explain** lesson, expand **Lesson progress** to see the outline. With **Quick checks** enabled, a topic stays **In progress** until the teacher can connect your answer to sourced feedback confirming the core idea. **Continue** stays with an unfinished check. Say “next topic” to move on and keep it open for later. Older lessons retain their coverage history. With checks off, completion measures sourced explanations delivered and the counter reads **Covered**.
 
+When the last topic is complete, the teacher summarizes the lesson and the progress panel recommends another track. **Next track** opens the picker at the recommended track on the current HEAD. Start it when you’re ready, or stay in the conversation to ask follow-up questions. Expand **Lesson complete** to revisit the summary and checklist.
+
 Tap a dotted term such as **Argo Events** in a teacher reply for a built-in definition. The lookup runs locally and keeps narration playing. Choose **Save for later** to keep it. You can also select any short phrase in a sentence to save it. Open **Saved concepts** to review the sentence, remove a highlight or start a **Deep dive** in the same lesson.
 
 ### Teaching board

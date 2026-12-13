@@ -3,7 +3,7 @@ import { Conversation } from "./Conversation";
 import { usePointerReveal } from "./usePointerReveal";
 import { LessonSettings } from "./LessonSettings";
 import { lessonFields, linkedLesson, linkedView, writeLocation } from "./location";
-import {lessonProgress} from "../shared/progress";
+import {lessonProgress, learningSummary} from "../shared/progress";
 import {LessonProgress} from "./LessonProgress";
 import { InvestigationBoard } from "./Investigation";
 import { definition } from "./glossary";
@@ -514,8 +514,8 @@ function App() {
         setPractice(Array.isArray(items) ? items : []);
     }
   }
-  function target() {
-    writeLocation({setup:"1"},"push");
+  function target(recommendation?: {repo:string; track:string}) {
+    writeLocation({setup:"1", ...recommendation, revision:recommendation ? "head" : undefined},"push");
     disconnect();
     if (l?.active) void request(path("cancel"), {});
     epoch.current++;
@@ -650,8 +650,14 @@ function App() {
   const advance = () => void act(() => teach("Continue"));
   const showRecap = () => void act(() => openPanel("recap"));
   const completed = checklist && !checklist.next;
+  const tracks = catalog.repositories.find(r => r.id === track?.repositoryId)?.tracks ?? [];
+  const index = tracks.findIndex(t => t.id === track?.trackId);
+  const recommended = tracks[index + 1] ?? tracks.find(t => t.id !== track?.trackId);
   const progressView=checklist && <LessonProgress key={l?.id} progress={checklist} busy={busy}
-    advance={advance} recap={showRecap}/>;
+    summary={completed && l ? learningSummary(l,checklist.topics) : undefined}
+    recommendation={recommended?.title}
+    chooseTrack={()=>target(recommended && track ? {repo:track.repositoryId,track:recommended.id} : undefined)}
+    advance={advance}/>;
   const micToggle = (
     <>
     {(!voiceStatus || listenOnly) && (
@@ -718,7 +724,7 @@ function App() {
           <>
             <button
               className="lesson"
-              onClick={target}
+              onClick={()=>target()}
               title="Start another lesson: change system, track or revision"
             >
               <b>{track ? track.title : repoName}</b>

@@ -84,3 +84,16 @@ export function lessonProgress(l: Lesson) {
     next: active && inProgress.includes(active) ? active : remaining[0],
   };
 }
+
+// Summarize the curriculum only after every item in its outline is complete.
+export function learningSummary(l: Lesson, topics: string[]) {
+  if (!l.target.mergeBase && l.target.track?.repositoryId === "demo-mono") {
+    switch (l.target.track.trackId) {
+      case "architecture-fundamentals":
+        return "We traced how workspaces own their data and communicate across boundaries. We compared direct HTTP calls with events routed through Argo Events, then looked at when to use Temporal or Argo Workflows.";
+      case "deployment-model":
+        return "We followed a change from a PR build to production. We separated build selection from release versioning, traced how demo-cd and ArgoCD roll out images, and covered infrastructure ownership and autoscaling.";
+    }
+  }
+  return "We covered " + new Intl.ListFormat("en").format(topics) + ".";
+}

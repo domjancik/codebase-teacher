@@ -96,3 +96,34 @@
 .focusSummary strong span {
   margin-right: 3px;
 }
+.lessonProgress { position: relative; }
+.completionMedal { vertical-align: -3px; margin-right: 4px; color: #a56b13; }
+.completionSummary { line-height: 1.5; margin: 10px 0; }
+.celebration {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .celebration i {
+    position: absolute;
+    top: -14px;
+    width: 5px;
+    height: 10px;
+    border-radius: 2px;
+    animation: celebrateTrack 1.8s ease-out both;
+  }
+  .celebration i:nth-child(even) { animation-duration: 2.2s; width: 7px; height: 7px; }
+  .celebration + details .completionMedal { animation: medalBounce .8s ease-out; }
+  @keyframes celebrateTrack {
+    0% { transform: translate(0,0) rotate(0); }
+    50% { transform: translate(12px,65px) rotate(220deg); opacity: .85; }
+    100% { transform: translate(-6px,150px) rotate(470deg); opacity: 0; }
+  }
+  @keyframes medalBounce {
+    35% { transform: scale(1.4) rotate(-12deg); }
+    65% { transform: scale(.95) rotate(7deg); }
+  }
+}

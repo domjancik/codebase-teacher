@@ -1,6 +1,6 @@
 import { teachingMaterials } from "./materials";
 import { narration, walkthroughPrompt, walkthroughScene } from "./walkthrough";
-import { lessonProgress } from "../shared/progress";
+import { lessonProgress, learningSummary } from "../shared/progress";
 import { investigate, wantsInvestigation } from "./investigation";
 import { memory, memoryScope, reviewRanges, learningContext, recordAttempt } from "./memory";
 import { architectureIntro, pacedReply, pacing } from "./pacing";
@@ -1146,6 +1146,17 @@ export function startTurn(
             reply.understoodTopic = check.topic;
           }
         }
+        const finished = progress?.next && progress.topics.length === lessonProgress(current)?.count;
+        if (finished) {
+          // Streamed claims stay intact. Close the lesson in place of another check.
+          const suffix = "\n\n" + out.question;
+          if (out.question && reply.text.endsWith(suffix))
+            reply.text = reply.text.slice(0, -suffix.length);
+          reply.text += "\n\n**Congratulations! You’ve completed " + current.target.track!.title +
+            ".**\n\n" + learningSummary(current, progress.topics) +
+            "\n\nI recommend moving on to another track. You can also keep asking questions here.";
+          accepted.next = "listening";
+        }
         if (due) reply.reviewId = due.id;
         reply.assessments = out.assessments;
         if (out.claims.length > 12 || out.assessments.length > 10 || accepted.reply.length > 4000)
@@ -1164,7 +1175,7 @@ export function startTurn(
             : "open";
         current.state = accepted.next;
         const coachingOnly = directionOnly || invitingContinuation || action === "hint" || action === "skip";
-        if (!walk) updateRecap(current.card, out.claims, coachingOnly ? [] : out.unknowns, out.question);
+        if (!walk) updateRecap(current.card, out.claims, coachingOnly ? [] : out.unknowns, finished ? "" : out.question);
       }
       const attempt = !walk && steering && !directionOnly && !diagram
         ? recordAttempt(current, out, bundle, cards) : undefined;

@@ -58,7 +58,11 @@ await p.route("**/*", async (r) => {
     return r.fulfill({
       json: { voice: true, provider: "codex", target: { checkoutPath: null } },
     });
-  if (path === "/api/catalog") return r.fulfill({ json: { repositories: [] } });
+  if (path === "/api/catalog") return r.fulfill({ json: { repositories: [{
+    id:"demo-mono",name:"demo-mono",system:"Platform",checkoutPath:"/test",
+    tracks:[{id:"deployment-model",title:"Deployment model",paths:["guides"]},
+      {id:"order-lifecycle",title:"Order lifecycle",paths:["orders"]}]
+  }] } });
   if (path === "/api/lessons")
     return r.fulfill({
       json: [
@@ -546,7 +550,7 @@ try {
   lesson.messages.at(-1).evidence = ["src"];
   lesson.messages.at(-1).coveredTopics = ["From CI to demo-cd"];
   lesson.checks = false;
-  lesson.target.track = {trackId:"deployment-model",title:"Deployment model",paths:[]};
+  lesson.target.track = {repositoryId:"demo-mono",trackId:"deployment-model",title:"Deployment model",paths:[]};
   lesson.seq++;
   await emit();
   const advance = p.getByRole("group",{name:"Lesson actions"}).getByRole("button",{name:"Continue"});
@@ -563,6 +567,21 @@ try {
   assert.equal((await nextTurn).postDataJSON().text,"Continue");
   assert.equal(await msg.inputValue(),"Keep this draft");
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),390);
+  const topics = await progressPanel.locator("li").evaluateAll(items=>items.map(i=>i.childNodes[1].textContent));
+  lesson.messages.push({id:"finish",role:"teacher",evidence:["src"],text:"Well done!",coveredTopics:topics});
+  lesson.seq++;
+  await emit();
+  await progressPanel.locator(".celebration").waitFor();
+  assert.match(await progressPanel.innerText(),/Order lifecycle/);
+  await progressPanel.locator("summary").click();
+  assert.match(await progressPanel.locator(".completionSummary").innerText(),/ArgoCD/);
+  assert.equal(await msg.inputValue(),"Keep this draft");
+  await progressPanel.getByRole("button",{name:"Next track →"}).click();
+  await p.locator('button[aria-pressed=true]').filter({hasText:"Order lifecycle"}).waitFor();
+  assert.equal(new URL(p.url()).searchParams.get("revision"),"head");
+  await p.goBack();
+  await msg.waitFor();
+  assert.equal(await p.locator(".celebration").count(),0);
   const switching = p.waitForRequest((r) => r.url().endsWith("/provider"));
   await p.getByRole("button", { name: "Lesson settings" }).click();
   await p.getByLabel("Runner", { exact: true }).selectOption("claude");

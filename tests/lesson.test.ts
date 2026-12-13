@@ -943,7 +943,7 @@ test("Explain checklist follows delivered claims across detours, pacing and revi
     startTurn(x.id,text,"answer",{
       async *run({prompt,tracked}){
         assert.ok(tracked);
-        if(!revises)assert.equal(JSON.parse(prompt).checklist.next,next);
+        if(!revises)assert.equal(JSON.parse(prompt).checklist.next,next ?? null);
         yield {type:"completed",value:{...out,flow:[],learnerIntent:"answer or question",claims:[expected,expected],
           coverage:[{topic:topics[index]??"Unknown",claim:0},{topic:topics[1],claim:1}]}};
       }
@@ -955,8 +955,15 @@ test("Explain checklist follows delivered claims across detours, pacing and revi
   assert.equal((await step("A side question",99)).count,1);
   assert.equal((await step("What about layout?",2)).next,topics[1]);
   assert.equal((await step("Continue",1)).next,undefined);
+  const finale=load(x.id).messages.at(-1)!;
+  assert.match(finale.text,/Congratulations! You’ve completed Dashboard/);
+  assert.match(finale.text,/Dashboard boot, Routing, and Layout/);
+  assert.match(finale.text,/another track/);
   const last=load(x.id).messages.filter(m=>m.role==="learner").at(-1)!;
   assert.equal((await step("Just a detour",99,last.id)).next,topics[1]);
+  await step("Continue",1);
+  await step("How does routing work?",1);
+  assert.doesNotMatch(load(x.id).messages.at(-1)!.text,/Congratulations/);
   assert.equal(lessonProgress(l),undefined);
 });
 
