@@ -1621,7 +1621,6 @@ button.saveConcept {
   border:1px solid var(--line);
   border-radius:16px;
   box-shadow:0 12px 40px #18322424;
-  transition:opacity 240ms ease;
 }
 .floatingChat .divider {
   position:absolute;
@@ -1633,18 +1632,35 @@ button.saveConcept {
   border-radius:4px;
 }
 .chatHidden :is(.rail,.divider) { display:none; }
-@media (hover:hover) {
-  .floatingChat .rail:hover:not(:focus-within):not(:has(:is(.composeArea,button,a,summary,select,input):hover)) {
-    opacity:.18;
-  }
-  .presenter:not(.min) { transition:opacity 220ms ease; }
-  .presenter:not(.min):hover:not(:has(button:hover)):not(:focus-within) { opacity:.12; }
+@property --reveal-radius {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
 }
-@media (prefers-reduced-motion:reduce) {
-  .floatingChat .rail, .presenter:not(.min) { transition:none; }
+:is(.board > .floatingNote, .floatingChat .rail, .presenter:not(.min)) {
+  --hole-x: var(--peek-x, 50%);
+  --hole-y: var(--peek-y, 50%);
+  mask-image: radial-gradient(circle var(--reveal-radius) at var(--hole-x) var(--hole-y),
+    transparent 0% 24%, rgb(0 0 0 / 12%) 41%, rgb(0 0 0 / 74%) 74%, black 100%);
+  transition: --reveal-radius 180ms ease-out;
 }
 .floatingChat .rail[data-pointed-behind]:not(:focus-within):not(:hover) {
-  opacity:.18;
+  --hole-x: var(--target-x);
+  --hole-y: var(--target-y);
+  --reveal-radius: 138px;
+}
+.floatingChat .rail[data-peek]:not(:focus-within):not(:has(:is(.composeArea,button,a,summary,select,input):hover)),
+.presenter:not(.min)[data-peek]:not(:has(.bubbleHead button:hover)):not(:focus-within) {
+  --reveal-radius: 128px;
+}
+.board > .floatingNote[data-peek]:not(:has(button:is(:hover,:focus-visible))) {
+  --reveal-radius: 92px;
+}
+.board > .floatingNote[data-compact][data-peek]:not(:has(button:is(:hover,:focus-visible))) {
+  --reveal-radius: 34px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.board > .floatingNote, .floatingChat .rail, .presenter:not(.min)) { transition:none; }
 }
 @media (min-width:801px) and (max-width:1200px) {
   .top nav button:not([aria-pressed]) span, .lesson code, .modeTag { display:none; }

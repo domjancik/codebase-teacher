@@ -341,11 +341,19 @@ try {
   await verifyClearBoard();
   const bubble = await overlay.boundingBox();
   const center = { x:bubble.x+bubble.width/2, y:bubble.y+bubble.height/2 };
+  const reveal = async (selector, open) => {
+    await p.waitForFunction(([selector,open])=>{
+      const style = getComputedStyle(document.querySelector(selector));
+      const radius = parseFloat(style.getPropertyValue("--reveal-radius"));
+      return style.opacity==="1" && style.maskImage.includes("radial-gradient") &&
+        (open ? radius>=32 : radius===0);
+    },[selector,open]);
+  };
   await p.mouse.move(center.x,center.y);
-  await p.waitForFunction(()=>Number(getComputedStyle(document.querySelector(".floatingNote")).opacity)<0.2);
+  await reveal(".floatingNote",true);
   assert.ok(await p.evaluate(({x,y})=>!document.elementFromPoint(x,y)?.closest(".floatingNote"),center));
   await p.mouse.move(5,5);
-  await p.waitForFunction(()=>getComputedStyle(document.querySelector(".floatingNote")).opacity==="1");
+  await reveal(".floatingNote",false);
   const boardWidth = async () => (await p.locator(".board").boundingBox()).width;
   const splitWidth = await boardWidth();
   await p.getByRole("button",{name:"Float chat"}).click();
@@ -356,13 +364,16 @@ try {
   const rail = await p.locator(".rail").boundingBox();
   assert.ok((await overlay.boundingBox()).x >= rail.x+rail.width);
   await p.mouse.move(rail.x+rail.width/2,rail.y+rail.height/2);
-  await p.waitForFunction(()=>Number(getComputedStyle(document.querySelector(".rail")).opacity)<0.25);
+  await reveal(".rail",true);
+  await p.mouse.move(rail.x+150, rail.y+240);
+  await p.waitForFunction(()=>document.querySelector(".rail").style.getPropertyValue("--peek-x")==="150px");
+
   await p.getByRole("button",{name:"Hide chat"}).click();
   assert.equal(await boardWidth(),fullWidth);
   await p.getByRole("button",{name:"Show chat"}).click();
   await msg.focus();
   await p.locator(".conversation").hover();
-  assert.equal(await p.locator(".rail").evaluate(el=>getComputedStyle(el).opacity),"1");
+  await reveal(".rail",false);
   await p.getByRole("button",{name:"Dock chat"}).click();
   assert.equal(await boardWidth(),splitWidth);
   await p.emulateMedia({reducedMotion:"reduce"});

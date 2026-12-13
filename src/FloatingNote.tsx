@@ -14,7 +14,9 @@ export function FloatingNote({ children }: { children: ReactNode }) {
     const el = note.current;
     const stage = origin.current?.closest(".stageMap,.spotlight");
     if (!board || !stage || !el) return;
-    const rail = board.closest(".floatingChat")?.querySelector(".rail");
+    const rail = board
+      .closest(".floatingChat")
+      ?.querySelector<HTMLElement>(".rail");
     const place = () => {
       const box = board.getBoundingClientRect();
       const target =
@@ -31,6 +33,14 @@ export function FloatingNote({ children }: { children: ReactNode }) {
           row.bottom > box.top &&
           row.top < box.bottom,
       );
+      if (rail && row && rail.hasAttribute("data-pointed-behind")) {
+        const rect = rail.getBoundingClientRect();
+        rail.style.setProperty("--target-x", row.left - rect.left + "px");
+        rail.style.setProperty(
+          "--target-y",
+          row.top + Math.min(36, row.height / 2) - rect.top + "px",
+        );
+      }
       const bounds = {
         left: Math.max(box.left, railEdge) + 8,
         top: box.top + 8,
@@ -89,29 +99,6 @@ export function FloatingNote({ children }: { children: ReactNode }) {
       board.removeEventListener("scroll", place, true);
     };
   }, [board, children]);
-  // The bubble passes pointer events to the diagram. Detect hover geometrically.
-  useLayoutEffect(() => {
-    const el = note.current;
-    if (!el) return;
-    const hover = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse") return;
-      const b = el.getBoundingClientRect();
-      el.toggleAttribute(
-        "data-peek",
-        e.clientX >= b.left &&
-          e.clientX <= b.right &&
-          e.clientY >= b.top &&
-          e.clientY <= b.bottom,
-      );
-    };
-    const clear = () => el.removeAttribute("data-peek");
-    document.addEventListener("pointermove", hover);
-    document.documentElement.addEventListener("pointerleave", clear);
-    return () => {
-      document.removeEventListener("pointermove", hover);
-      document.documentElement.removeEventListener("pointerleave", clear);
-    };
-  }, [board]);
   return (
     <>
       <span hidden ref={origin} />

@@ -1,3 +1,4 @@
+import { usePointerReveal } from "./usePointerReveal";
 import { LessonSettings } from "./LessonSettings";
 import { lessonFields, linkedLesson, linkedView, writeLocation } from "./location";
 import {lessonProgress} from "../shared/progress";
@@ -633,6 +634,7 @@ function App() {
     captioned = active && !!voiceStatus && captions,
     captionText = spokenCue?.text || caption || said,
     presented = active && !narrow && !minimised;
+  usePointerReveal(active && !narrow);
   function tangentLinks(after?: string) {
     const links = l?.tangents?.filter(t => t.after === after);
     if (!links?.length) return null;
