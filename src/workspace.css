@@ -552,3 +552,23 @@
   background:transparent;
   color:#ffdf88;
 }
+
+.floatingNote[data-position="home"]:not([data-compact]) .lessonTeacher {
+  flex-basis: var(--home-width);
+  width: var(--home-width);
+}
+.floatingNote[data-position="home"]:not([data-compact]) .floatingFigure {
+  width: var(--home-width);
+  height: var(--home-height);
+}
+.floatingNote[data-position="home"] {
+  --home-width: 224px;
+  --home-height: 250px;
+}
+@media (max-height: 760px) {
+  .floatingNote[data-position="home"] {
+    --home-width: 150px;
+    --home-height: 170px;
+  }
+}
+.floatingNote[data-solo] .nearNote { display: none; }

@@ -85,8 +85,9 @@ export function FloatingNote({
       const wasParked = el.hasAttribute("data-parked");
       el.removeAttribute("data-compact");
       el.removeAttribute("data-parked");
-      let pos =
-        el.scrollHeight <= el.clientHeight + 1
+      el.removeAttribute("data-solo");
+      const fit = () =>
+        (el.hasAttribute("data-compact") || el.scrollHeight <= el.clientHeight + 1)
           ? placeNote(
               bounds,
               anchor,
@@ -95,15 +96,14 @@ export function FloatingNote({
               el.offsetHeight,
             )
           : undefined;
+      let pos = fit();
+      if (!pos && !visiting) {
+        el.setAttribute("data-solo", "");
+        pos = fit();
+      }
       if (!pos) {
         el.setAttribute("data-compact", "");
-        pos = placeNote(
-          bounds,
-          anchor,
-          obstacles,
-          el.offsetWidth,
-          el.offsetHeight,
-        );
+        pos = fit();
       }
       // When the entire viewport is occupied, park in the logo slot.
       el.toggleAttribute("data-parked", !pos);

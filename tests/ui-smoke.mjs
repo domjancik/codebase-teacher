@@ -413,6 +413,7 @@ try {
   await p.locator('.floatingNote[data-position="home"]').waitFor();
   await p.waitForTimeout(1050);
   await verifyClearBoard();
+  assert.equal((await overlay.locator(".floatingFigure").boundingBox()).width, 224);
   assert.ok((await overlay.boundingBox()).x < bubble.x, "Teacher returns toward the left corner");
 
   await p.waitForTimeout(1050);
