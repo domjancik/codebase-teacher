@@ -28,6 +28,14 @@ Git reads come from commit objects. PR diffs start at the merge base. A deleted 
 
 The teacher uses `runner.codexModel` (`gpt-6.3-astra`), `runner.codexEffort` (`low`) and `runner.codexSpeed` (`standard`). The `fast` option depends on account access and may cost more. Restart after editing the configuration. **Diagnostics** shows the settings and timing for retrieval, generation, validation, first text and first audio.
 
+## How the teacher chooses examples
+
+
+
+The twelve revised tracks use `server/foundations.ts` to locate shared implementation excerpts in the selected revision. The catalog in `server/catalog.ts` defines the search boundaries. Comparisons prioritize changed files. If a handoff is missing from the evidence, the teacher should leave it open. Saved lessons keep their original scope and transcript. Start a new lesson to use revised paths.
+
+
+
 ## Work through a lesson
 
 **Explain** opens with the source board and builds a sourced explanation. **Teach-back** opens with one question and conceals the reference board. When you give a correct partial answer, the teacher acknowledges what you covered and asks for the next step. **Align a feature** collects the intended change and compares it with the implementation. Paste a ticket or ADR URL to request organizational evidence. The teacher leaves disagreement open when it cannot verify the account.

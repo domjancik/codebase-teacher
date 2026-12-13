@@ -1,3 +1,4 @@
+import { foundations } from "./foundations";
 import { claimStream } from "./partial";
 import { evidenceBasis } from "../shared/evidence";
 import { applyTrack } from "./catalog";
@@ -71,6 +72,8 @@ export function question(l: Lesson) {
       " in your own words. What changes for the caller?"
     );
   }
+  if (track && !l.target.mergeBase && foundations(track.repositoryId, track.trackId).length)
+    return "Let’s start with " + track.title + ". In your own words, what is the goal of this flow?";
   if (track)
     return (
       "Walk me through " +
@@ -568,6 +571,8 @@ export function startTurn(
         ?.replace(/[.,;]+$/, "");
       const knownUrl = link && !/[?#@]/.test(link) ? link : l.target.pr;
       const guides = l.target.track?.source === "pinned-guides";
+      const course = l.target.track && !l.target.mergeBase &&
+        foundations(l.target.track.repositoryId, l.target.track.trackId).length > 0;
       const seekContext =
         !guides &&
         (!!link ||
@@ -584,7 +589,7 @@ export function startTurn(
       );
       let diagramSources: EvidenceRef[] = [];
       const refocus = steering && /\b(?:focus on|stay (?:with|on)|go back to|switch to|zoom in on|walk me through)\b/i.test(utterance);
-      if (guides || seekContext || needsGit || diagram || refocus) {
+      if (guides || seekContext || needsGit || diagram || refocus || (course && steering)) {
         const reads: Promise<EvidenceRef[]>[] = [];
         if (seekContext) {
           const subject = query + " Repository " + l.target.repo +
@@ -595,7 +600,8 @@ export function startTurn(
               null, controller.signal));
         }
         const [fresh, responses] = await Promise.all([
-          gitQuery || diagram ? evidence(l.target, gitQuery, controller.signal) : [],
+          course && !text && !lastLearnerText ? [] :
+            gitQuery || diagram ? evidence(l.target, gitQuery, controller.signal) : [],
           Promise.allSettled(reads),
         ]);
         if (!valid()) return;
@@ -651,7 +657,21 @@ export function startTurn(
         ...(l.target.track && {
           objective: guides
             ? "Teach the model documented in the supplied pinned guides. Cite the relevant guide excerpts. Use intended for documented guidance. Leave live deployment state and undocumented implementation details unresolved."
-            : "Teach the selected track objective using the supplied pinned sources. Call out missing links in the path.",
+            : course
+              ? "Teach the shared path first. Follow the progression across turns and use the latest learner request to choose depth. State where evidence stops. Never infer a handoff just because two operations have similar names."
+              : "Teach the selected track objective using the supplied pinned sources. Call out missing links in the path.",
+          ...(course && {
+            ...(!text && !lastLearnerText && requested === "explain" && !privatePass && {
+              opening: "This is the first overview. Give three or four short claims total. Explain the purpose, name the main owners and summarize the shared flow. Stop there. Save examples, exact calls, variations and edge cases for later turns.",
+            }),
+            progression: [
+              "Fundamentals: what problem the subsystem solves and the terms needed to follow it.",
+              "Architecture: which components own the data and decisions.",
+              "Lifecycle: trace one shared flow from trigger to outcome, distinguishing separate paths.",
+              "Variations: compare provider behavior or exceptions only when relevant after the common path.",
+              "Deep dives: follow the learner’s chosen operation, provider or symbol immediately.",
+            ],
+          }),
         }),
         revision: l.target.head,
         ...(l.target.pr && {

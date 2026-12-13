@@ -1,3 +1,4 @@
+import { foundations } from "./foundations";
 import { realpath, access } from "node:fs/promises";
 import path from "node:path";
 import { homedir } from "node:os";
@@ -302,6 +303,9 @@ export async function evidence(
   const mergeBase = guides ? null : target.mergeBase;
   const paths = target.track?.paths ?? [];
   const { files, changed, beforeOnly, diffs } = await pinnedIndex(checkout, head, mergeBase, paths, signal);
+  const course = target.track ? foundations(target.track.repositoryId, target.track.trackId) : [];
+  const stages = mergeBase ? [] : course;
+  const overviewTrack = stages.length > 0 && (!query || query === target.track?.description);
   const schemaQuery = /\b(schemas?|tables?|erds?|entity.relationship)\b/i.test(query);
   const terms = query
     .toLowerCase()
@@ -409,13 +413,42 @@ export async function evidence(
   const groups = paths.map((p) =>
     ranked.filter((f) => f.file === p || f.file.startsWith(p + "/")),
   );
-  const selected = paths.length
+  let selected = paths.length
     ? Array.from({ length: 12 }, (_, i) =>
         groups.flatMap((group) => (group[i] ? [group[i]] : [])),
       )
         .flat()
         .slice(0, 12)
     : overviewFiles.slice(0, 12);
+  const anchors = new Map(stages.map(([file, ...markers]) => [file, markers]));
+  if (stages.length) {
+    // Resolve only files present inside the pinned track. A missing or renamed
+    // file at an older revision must never widen the lesson to the worktree.
+    const byPath = new Map(ranked.map(entry => [entry.file, entry]));
+    const core = stages.flatMap(([file]) => byPath.get(file) ?? []);
+    const supporting = (file: string) => gitSourceKind(file) !== "code" ||
+      /(?:^|\/)(?:fixtures?|__fixtures__|generated|test-fixtures|__tests__)(?:\/|$)|\/index\.|Skeleton\./i.test(file);
+    // A broad webhook question should keep provider-specific files optional.
+    const focus = terms.filter(term => !/^(the|for|and|what|does|how|can|this|show|about|with|from|where|why|that|are|explain|work|which|when|into|please|order|orders|provider|service)$/.test(term));
+    const matches = overviewTrack ? [] : ranked.filter(({file}) => {
+      if (symbolFiles.has(file)) return true;
+      if (supporting(file) && !/\b(tests?|fixtures?|specs?|skeletons?)\b/i.test(query)) return false;
+      const provider = file.match(/\/providers\/([^/]+)\//)?.[1];
+      if (provider && !focus.some(t => t.includes(provider) || provider.split("-").includes(t))) return false;
+      const name = file.toLowerCase();
+      return focus.some(term => name.includes(term));
+    });
+    const extra = matches.sort((a,b) =>
+      Number(symbolFiles.has(b.file)) - Number(symbolFiles.has(a.file)) ||
+      Number(supporting(a.file)) - Number(supporting(b.file)) || b.rank - a.rank);
+    const fallback = core.length < stages.length
+      ? ranked.filter(e => !supporting(e.file) && !e.file.includes("/providers/")) : [];
+    const prioritized = [...new Set([...core, ...extra, ...fallback])];
+    if (prioritized.length) selected = prioritized.slice(0,12);
+  } else if (mergeBase && course.length) {
+    // Explicit track comparisons prioritize the actual changes, including deletions.
+    selected = [...new Set([...ranked.filter(f => changed.has(f.file)), ...selected])].slice(0,12);
+  }
   const contents = await readBlobs(checkout, selected, signal);
   for (const { file, blob } of selected) {
     signal?.throwIfAborted();
@@ -519,7 +552,29 @@ export async function evidence(
       }
     }
     if (beforeOnly.has(file)) continue;
-    const hit = terms.length
+    const markers = anchors.get(file);
+    if (markers) {
+      const starts = new Set<number>();
+      for (const marker of markers) {
+        const line = lines.findIndex(l => l.includes(marker));
+        if (line >= 0) starts.add(Math.max(0, line - 8));
+      }
+      if (symbolFiles.has(file)) {
+        const line = lines.findIndex(l => identifiers.some(id => l.includes(id)));
+        if (line >= 0) starts.add(Math.max(0, line - 8));
+      }
+      if (!starts.size) starts.add(0);
+      for (const offset of starts) {
+        const text = lines.slice(offset, offset + 65).join("\n").slice(0,6500);
+        add(file, text, gitSourceKind(file), offset + 1, offset + text.split("\n").length, blob);
+      }
+      continue;
+    }
+    if (stages.length && file.includes("/providers/") && /WebhookAdapter\.ts$/.test(file)) {
+      const method = lines.findIndex(l => l.includes("parseWebhookEvent("));
+      if (method >= 0) start = Math.max(1,method - 7);
+    }
+    const hit = (!stages.length || start === 1) && terms.length
       ? lines.findIndex((l) => terms.some((t) => l.toLowerCase().includes(t)))
       : -1;
     if (hit >= 0) start = Math.max(1, hit - 8);

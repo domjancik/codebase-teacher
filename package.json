@@ -14,6 +14,7 @@
     "test": "tsx --test tests/*.test.ts",
     "doctor": "tsx server/doctor.ts",
     "smoke": "tsx tests/live-smoke.ts",
+    "test:tracks": "tsx tests/check-tracks.ts",
     "test:calibrate": "tsx tests/calibrate.ts",
     "smoke:ui": "npm run build:ui && node tests/ui-smoke.mjs",
     "smoke:browser": "tsx tests/browser-smoke.ts"
