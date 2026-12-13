@@ -44,14 +44,25 @@ export function lessonProgress(l: Lesson) {
   const started = new Set<string>();
   const understood = new Set<string>();
   let active: string | undefined;
+  let focus: string | undefined;
+  let scene: string | undefined;
   for (const m of l.messages) {
     if (m.role !== "teacher" || m.failure || m.superseded || !m.evidence.length)
       continue;
+    // A review or a new scene can change the discussion independently of the
+    // first unfinished topic. Prefer the topic introduced at the end of a turn.
+    const current = [...(m.coveredTopics ?? []), ...(m.startedTopics ?? [])]
+      .filter(t => topics.includes(t));
+    const topic = current.at(-1) ?? (m.understoodTopic && started.has(m.understoodTopic)
+      ? m.understoodTopic : undefined);
+    if (topic || m.sceneId) {
+      focus = topic;
+      scene = topic ? undefined : m.sceneId;
+    }
     // Older lessons recorded delivery only. Keep that work visible as ongoing.
     if (m.understoodTopic && started.has(m.understoodTopic))
       understood.add(m.understoodTopic);
-    for (const t of [...(m.coveredTopics ?? []), ...(m.startedTopics ?? [])]) {
-      if (!topics.includes(t)) continue;
+    for (const t of current) {
       started.add(t);
       if (!understood.has(t)) active = t;
     }
@@ -64,6 +75,7 @@ export function lessonProgress(l: Lesson) {
   const inProgress = remaining.filter((t) => started.has(t));
   return {
     topics,
+    focus: focus ?? (scene ? l.board.find(s => s.id === scene)?.title : undefined),
     checking,
     covered,
     complete,

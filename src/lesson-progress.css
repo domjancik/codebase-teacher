@@ -70,3 +70,29 @@
   white-space: nowrap;
   margin-left: auto;
 }
+.lessonProgress .topicMeter [data-focus] {
+  outline: 2px solid var(--deep);
+  outline-offset: 1px;
+}
+.lessonProgress .focusSummary {
+  display: grid;
+  gap: 3px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.focusSummary strong {
+  color: var(--deep);
+  line-height: 1.45;
+}
+.focusSummary strong span,
+.lessonProgress li[aria-current] small {
+  display: inline-block;
+  font-size: var(--fs-meta);
+  border-radius: 6px;
+  padding: 1px 6px;
+  background: var(--deep);
+  color: white;
+}
+.focusSummary strong span {
+  margin-right: 3px;
+}

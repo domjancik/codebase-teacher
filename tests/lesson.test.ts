@@ -1053,6 +1053,7 @@ test("Explain keeps a check open until the learner demonstrates the topic", asyn
   const understood=await turn("It returns 202 after enqueue","returns 202 after enqueue");
   assert.equal(understood.count,1);
   assert.equal(understood.next,second);
+  assert.equal(understood.focus,topic);
   const answer=load(x.id).messages.filter(m=>m.role==="learner").at(-1)!;
   assert.equal((await turn("I am unsure",null,answer.id)).count,0);
 });
@@ -1069,7 +1070,13 @@ test("a saved deployment lesson with the last check unanswered stays on autoscal
   const progress=lessonProgress(x)!;
   assert.equal(progress.covered.size,8);
   assert.equal(progress.next,"Autoscaling");
+  assert.equal(progress.focus,"Autoscaling");
   assert.equal(progress.count,0);
   x.checks=false;
   assert.equal(lessonProgress(x)!.count,8);
+  x.messages.push({...x.messages[0],id:"review",startedTopics:[progress.topics[2]]});
+  assert.equal(lessonProgress(x)!.focus,progress.topics[2]);
+  assert.equal(lessonProgress(x)!.next,undefined);
+  x.messages.at(-1)!.superseded=true;
+  assert.equal(lessonProgress(x)!.focus,"Autoscaling");
 });

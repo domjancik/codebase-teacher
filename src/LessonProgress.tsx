@@ -12,7 +12,7 @@ export function LessonProgress({
   advance: () => void;
   recap: () => void;
 }) {
-  const { count, topics, next, complete, covered, inProgress, checking } =
+  const { count, topics, focus, next, complete, covered, inProgress, checking } =
     progress;
   const done = checking ? "Understood" : "Covered";
   const state = (t: string) =>
@@ -40,6 +40,7 @@ export function LessonProgress({
             {topics.map((t) => (
               <i
                 key={t}
+                data-focus={t === focus || undefined}
                 className={
                   complete.has(t)
                     ? "covered"
@@ -53,19 +54,19 @@ export function LessonProgress({
         </summary>
         <ol>
           {topics.map((t, i) => (
-            <li key={t} aria-current={t === next ? "step" : undefined}>
+            <li key={t} aria-current={t === focus ? "step" : undefined}>
               <span aria-hidden="true">{complete.has(t) ? "✓" : i + 1}</span>
               {t}
-              <small>{state(t)}</small>
+              <small>{t === focus ? "Now" : state(t)}</small>
             </li>
           ))}
         </ol>
       </details>
       <div>
-        <span>
-          {next
-            ? state(next) + " · " + next
-            : "All topics " + done.toLowerCase()}
+        <span className="focusSummary" aria-live="polite">
+          {focus && <strong><span>Now</span> {focus}</strong>}
+          {next && next !== focus && <span>Next · {next}</span>}
+          {!focus && !next && <span>All topics {done.toLowerCase()}</span>}
         </span>
         <button disabled={busy} onClick={next ? advance : recap}>
           {next ? "Continue →" : "View recap"}
