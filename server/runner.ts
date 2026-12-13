@@ -63,8 +63,11 @@ export const guidedOutput = output.extend({
   flow: z.array(flowStop),
   assessments: output.shape.assessments.max(0),
 });
+const topicClaim = z.object({topic:z.string(),claim:z.number().int()});
 export const trackedOutput = guidedOutput.extend({
-  coverage:z.array(z.object({topic:z.string(),claim:z.number().int()}))
+  introduced: topicClaim.nullable(),
+  coverage: z.array(topicClaim),
+  understanding: topicClaim.extend({learnerQuote:z.string()}).nullable(),
 });
 const walkthroughOutput = output.extend({
   claims: z.array(visualClaim.extend({stop: z.number().int().nonnegative()})),
@@ -87,6 +90,8 @@ const steeringFields = {
   updatedDirections: z.string().max(600).nullable(),
 };
 export type Output = Omit<z.infer<typeof output>, "claims" | "edges"> & {
+  introduced?: z.infer<typeof trackedOutput>["introduced"];
+  understanding?: z.infer<typeof trackedOutput>["understanding"];
   coverage?: {topic:string;claim:number}[];
   flow?: z.infer<typeof flowStop>[];
   demonstration?: Demonstration | null;

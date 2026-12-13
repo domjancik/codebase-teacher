@@ -102,7 +102,9 @@ export type Message = {
   scenario?:number;
   spotlights?: {text:string;id:string}[];
   materials?: string[];
+  startedTopics?: string[];
   coveredTopics?: string[];
+  understoodTopic?: string;
   reviewId?: string;
   failure?: boolean;
   extended?: boolean;

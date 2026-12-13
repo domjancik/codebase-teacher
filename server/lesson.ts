@@ -728,7 +728,10 @@ export function startTurn(
       const progress = lessonProgress(l);
       const advance = !focus && ((!text && action==="explain") ||
         (action==="answer" && /^(?:please )?(?:continue|next(?: topic| step)?|go on|keep going|resume the lesson)[.!?]*$/i.test(text.trim())));
-      const gitQuery = (advance && progress?.next) || text || lastLearnerText || l.target.track?.description || "";
+      const nextTopic = progress && /^(?:please )?next topic[.!?]*$/i.test(text.trim())
+        ? progress.topics.find(t => !progress.complete.has(t) && !progress.inProgress.includes(t)) ?? progress.next
+        : progress?.next;
+      const gitQuery = (advance && nextTopic) || text || lastLearnerText || l.target.track?.description || "";
       const utterance = text;
       const steering = !!utterance && action === "answer";
       const declineDiagram =
@@ -841,7 +844,7 @@ export function startTurn(
       const intro: Output | undefined = due ? {
         title:"Recall", goal:"Recall", scene:"timeline", question:due.question, next:"prediction",
         claims:[], assessments:[], flow:[], owners:[], invariants:[], unknowns:[], edges:[], scenarios:[],
-      } : !cards.length && guided && !focus && !adapter && !standingDirections
+      } : (!text || nextTopic === progress?.topics[1]) && !cards.length && guided && !focus && !adapter && !standingDirections
         ? architectureIntro(l, bundle, text) : undefined;
       const tracked = !!progress && guided;
       const replySchema = tracked ? trackedOutput : guided ? guidedOutput : output;
@@ -850,11 +853,17 @@ export function startTurn(
         ...(guided ? {
           pacing: pace.instructions,
           ...(progress && {checklist:{
-            topics:progress.topics,covered:[...progress.covered],next:progress.next??null,
-            instruction: (advance && progress.next
-              ? "Teach the next listed topic now, even after a detour. Start with its key point in the first claim. If evidence is missing, explain the gap."
-              : progress.next ? "Answer the student directly. Keep the next topic pending until taught." : "All topics covered. Answer follow-ups or summarize on Continue.") +
-            " In coverage, give the exact topic title and zero-based index of the sourced claim that completes its explanation. Use [] for partial coverage, mentions, questions, missing evidence and unrelated follow-ups. Coverage measures material presented, independent of learner mastery."
+            topics:progress.topics, covered:[...progress.covered], complete:[...progress.complete],
+            inProgress:progress.inProgress, next:nextTopic??null,
+            instruction: (advance && nextTopic
+              ? progress.inProgress.includes(nextTopic)
+                ? "Stay on the pending topic. If already covered, use a short application check. Otherwise build on the last attempt with a fresh example or scaffold the missing idea. Respect pacing.checks."
+                : "Teach the next listed topic now. Start with its key point. If evidence is missing, explain the gap."
+              : nextTopic ? "Answer the student directly. Keep pending checks open through detours." : "All topics complete. Answer follow-ups or summarize on Continue.") +
+            " Use exact topic titles and zero-based indexes of sourced claims. introduced identifies a partial explanation, otherwise null. coverage lists fully explained topics only. Omit passing mentions and questions from both." +
+            (progress.checking
+              ? " Ask one short application question when introducing a topic. understanding is null unless the latest learner answer independently demonstrates the core idea of ONE inProgress topic. Include an exact learnerQuote from this turn and the claim index of your sourced feedback confirming it. Short specific answers can count. Never infer understanding from partial answers, acknowledgements, guesses, requests, Continue, hints or your own words. For partial answers confirm the correct part and ask about the missing piece."
+              : " Return understanding=null. Track explanation coverage only.")
           }}),
           previousFlow: l.board[0]?.flow,
           ...(routeRequest && {visualRequest: "Draw the requested route in flow. If a link is missing, explain where the evidence ends."}),
@@ -1120,12 +1129,22 @@ export function startTurn(
         msg(current, "teacher", accepted.reply, ids, turn);
         const reply = current.messages.at(-1)!;
         if (tracked && progress && !due && !focus && out.next!=="clarify") {
+          const sourced = ({topic,claim}:{topic:string;claim:number}) => {
+            const c = out.claims[claim];
+            return progress.topics.includes(topic) && c && c.kind !== "unresolved" &&
+              c.evidence.some(key => bundle.some(e => e.id === key && e.kind !== "context"));
+          };
           const coverage = intro ? [{topic:progress.topics[text ? 1 : 0],claim:out.claims.length-1}] : out.coverage??[];
-          reply.coveredTopics = [...new Set(coverage.filter(({topic,claim})=>{
-            const c=out.claims[claim];
-            return progress.topics.includes(topic) && c && c.kind!=="unresolved" &&
-              c.evidence.some(key=>bundle.some(e=>e.id===key && e.kind!=="context"));
-          }).map(row=>row.topic))];
+          reply.coveredTopics = [...new Set(coverage.filter(sourced).map(row=>row.topic))];
+          if (out.introduced && sourced(out.introduced)) reply.startedTopics = [out.introduced.topic];
+          const check = out.understanding;
+          if (progress.checking && steering && !advance && !directionOnly && !reviewing &&
+              check && progress.inProgress.includes(check.topic) && sourced(check) &&
+              check.learnerQuote.trim() && text.includes(check.learnerQuote.trim()) &&
+              !/^(?:yes|yeah|no|ok(?:ay)?|sure|got it|i see|continue|next|skip|hint|i don.t know)[.!?]*$/i.test(text.trim()) &&
+              out.demonstration?.result !== "missed") {
+            reply.understoodTopic = check.topic;
+          }
         }
         if (due) reply.reviewId = due.id;
         reply.assessments = out.assessments;

@@ -934,6 +934,7 @@ test("Explain checklist follows delivered claims across detours, pacing and revi
   const x=await newLesson({...f.input,baseRef:null},"Explain","codex","Developer");
   x.target.track={trackId:"application-shell",repositoryId:"dashboard",paths:["src"],title:"Dashboard",description:"Boot and routes"};
   x.pace="slower";
+  x.checks=false;
   save(x);
   const topics=lessonProgress(x)!.topics;
   async function step(text:string, index:number, revises?:string) {
@@ -1023,4 +1024,52 @@ test("graph questions reuse existing nodes while new subjects and redraws stay i
   ]}),text,role:"teacher" as const,id:"turn",time:0,evidence:[workerRef.id]};
   assert.equal(reply.pointing.length,1);
   assert.equal(pointerTrack(reply,graph,x.evidence,x.target.head).get(0)?.stepId,graph.steps[1].id);
+});
+
+test("Explain keeps a check open until the learner demonstrates the topic", async()=>{
+  const {lessonProgress}=await import("../shared/progress");
+  const x=await newLesson({...f.input,baseRef:null},"Explain","codex","Developer");
+  x.target.track={trackId:"application-shell",repositoryId:"dashboard",paths:["src"],title:"Dashboard",description:"Boot and routes"};
+  save(x);
+  const [topic,second]=lessonProgress(x)!.topics;
+  async function turn(text:string, quote:string|null, revises?:string) {
+    const done=waitEvent(x.id,"completed");
+    startTurn(x.id,text,"answer",{
+      async *run({prompt}){
+        const plan = JSON.parse(prompt).checklist;
+        assert.equal(plan.next,topic);
+        yield {type:"completed",value:{...out,flow:[],learnerIntent:"answer or question",
+          coverage:[{topic,claim:0}], understanding:quote ? {topic,claim:0,learnerQuote:quote}:null}};
+      }
+    },revises);
+    await done;
+    return lessonProgress(load(x.id))!;
+  }
+  assert.deepEqual((await turn("Continue",null)).inProgress,[topic]);
+  assert.equal((await turn("Continue","Continue")).count,0);
+  assert.equal((await turn("I think the handler queues work",null)).count,0);
+  assert.equal((await turn("yes","yes")).count,0);
+  assert.equal((await turn("maybe later","invented quote")).count,0);
+  const understood=await turn("It returns 202 after enqueue","returns 202 after enqueue");
+  assert.equal(understood.count,1);
+  assert.equal(understood.next,second);
+  const answer=load(x.id).messages.filter(m=>m.role==="learner").at(-1)!;
+  assert.equal((await turn("I am unsure",null,answer.id)).count,0);
+});
+
+test("a saved deployment lesson with the last check unanswered stays on autoscaling", async()=>{
+  const {lessonProgress,outlines}=await import("../shared/progress");
+  const x=clone();
+  x.target.mode="Explain";
+  x.target.mergeBase=null;
+  x.target.track={trackId:"deployment-model",repositoryId:"demo-mono",paths:["src"],title:"Deployment",description:"Deployment"};
+  x.messages=outlines["deployment-model"].map(topic=>({
+    id:topic,role:"teacher",text:"What happens next?",time:1,evidence:[ref.id],coveredTopics:[topic]
+  }));
+  const progress=lessonProgress(x)!;
+  assert.equal(progress.covered.size,8);
+  assert.equal(progress.next,"Autoscaling");
+  assert.equal(progress.count,0);
+  x.checks=false;
+  assert.equal(lessonProgress(x)!.count,8);
 });

@@ -39,22 +39,36 @@ export function lessonProgress(l: Lesson) {
     ? ["Scope of the change", "Changed behavior", "Tests and remaining risks"]
     : outlines[track.trackId];
   if (!topics) return;
-  const covered = new Set(
-    l.messages
-      .filter(
-        (m) =>
-          m.role === "teacher" &&
-          !m.failure &&
-          !m.superseded &&
-          m.evidence.length,
-      )
-      .flatMap((m) => m.coveredTopics ?? []),
-  );
-  const remaining = topics.filter((t) => !covered.has(t));
+  const checking = l.checks !== false;
+  const covered = new Set<string>();
+  const started = new Set<string>();
+  const understood = new Set<string>();
+  let active: string | undefined;
+  for (const m of l.messages) {
+    if (m.role !== "teacher" || m.failure || m.superseded || !m.evidence.length)
+      continue;
+    // Older lessons recorded delivery only. Keep that work visible as ongoing.
+    if (m.understoodTopic && started.has(m.understoodTopic))
+      understood.add(m.understoodTopic);
+    for (const t of [...(m.coveredTopics ?? []), ...(m.startedTopics ?? [])]) {
+      if (!topics.includes(t)) continue;
+      started.add(t);
+      if (!understood.has(t)) active = t;
+    }
+    for (const t of m.coveredTopics ?? []) {
+      if (topics.includes(t)) covered.add(t);
+    }
+  }
+  const complete = checking ? understood : covered;
+  const remaining = topics.filter((t) => !complete.has(t));
+  const inProgress = remaining.filter((t) => started.has(t));
   return {
     topics,
+    checking,
     covered,
+    complete,
+    inProgress,
     count: topics.length - remaining.length,
-    next: remaining[0],
+    next: active && inProgress.includes(active) ? active : remaining[0],
   };
 }

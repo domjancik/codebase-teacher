@@ -54,9 +54,9 @@ Everyone using the same local data directory shares one learner profile. Memory 
 
 ## Work through a lesson
 
-**Explain** teaches one idea at a time. Answer the optional prediction or recall question in your own words, or select **Continue** to move ahead. Choose **Simplify** or **Example** to revisit an idea. **Lesson pace** defaults to **Balanced** and changes the depth of future replies in this lesson. Turn off **Quick checks** to skip automatic questions. Ask for a full walkthrough to cover more in one reply.
+**Explain** teaches one idea at a time. Answer the optional prediction or recall question in your own words, or select **Continue** for another teaching step. Choose **Simplify** or **Example** to revisit an idea. **Lesson pace** defaults to **Balanced** and changes the depth of future replies in this lesson. Turn off **Quick checks** to skip automatic questions. Ask for a full walkthrough to cover more in one reply.
 
-In a tracked **Explain** lesson, expand **Lesson progress** to see the full outline. **Continue** returns to the first uncovered topic after a detour. A topic counts when the teacher identifies a delivered, sourced explanation for it. This measures coverage separately from your recall. When all topics are covered, **Lesson complete** offers the recap. Replies saved before checklist tracking began have no coverage tags.
+In a tracked **Explain** lesson, expand **Lesson progress** to see the outline. With **Quick checks** enabled, a topic stays **In progress** until the teacher can connect your answer to sourced feedback confirming the core idea. **Continue** stays with an unfinished check. Say “next topic” to move on and keep it open for later. Older lessons retain their coverage history. With checks off, completion measures sourced explanations delivered and the counter reads **Covered**.
 
 Tap a dotted term such as **Argo Events** in a teacher reply for a built-in definition. The lookup runs locally and keeps narration playing. Choose **Save for later** to keep it. You can also select any short phrase in a sentence to save it. Open **Saved concepts** to review the sentence, remove a highlight or start a **Deep dive** in the same lesson.
 

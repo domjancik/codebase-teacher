@@ -23,6 +23,9 @@
   background: var(--line);
   border-radius: 4px;
 }
+.topicMeter .started {
+  background: linear-gradient(to right, var(--accent) 50%, var(--line) 50%);
+}
 .topicMeter .covered {
   background: var(--green);
 }
@@ -64,5 +67,6 @@
   color: var(--green);
 }
 .lessonProgress li small {
+  white-space: nowrap;
   margin-left: auto;
 }
