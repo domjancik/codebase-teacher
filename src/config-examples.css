@@ -1,0 +1,75 @@
+.configExamples {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.configExamples header,
+.configExamples a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.configExamples header code {
+  margin-left: auto;
+  color: var(--muted);
+}
+.configExamples a {
+  text-decoration: none;
+  margin-bottom: 7px;
+}
+.configExamples a:hover span {
+  text-decoration: underline;
+}
+.configExamples a b {
+  background: var(--tint);
+  padding: 2px 6px;
+  border-radius: 5px;
+  font: 600 12px var(--mono);
+}
+.configExamples a code {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.configExamples pre {
+  background: var(--code);
+  color: var(--code-ink);
+  border-radius: 8px;
+  margin: 0;
+  padding: 7px 0;
+}
+.configExamples pre code {
+  display: flex;
+  color: inherit;
+  padding: 2px 8px;
+  font: 13px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.configExamples pre span {
+  user-select: none;
+  opacity: 0.62;
+  flex: none;
+  width: 3ch;
+}
+.configExamples [data-key] {
+  background: #375746;
+  color: white;
+}
+.configExamples [data-active] {
+  color: #fff3d5;
+  background: #62490d;
+  box-shadow: inset 3px 0 #ffce60;
+}
+@container (min-width:760px) {
+  .materialGrid:has(> .configExamples) {
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 38%);
+  }
+  .materialGrid:has(> .configExamples) .primaryMaterial {
+    grid-column: auto;
+  }
+}

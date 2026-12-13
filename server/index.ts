@@ -1,3 +1,5 @@
+import {configExamples,configTarget} from "./config-examples";
+import {configScene} from "../shared/config-examples";
 import { memory, memoryScope } from "./memory";
 import { forget } from "./store";
 import { randomUUID } from "node:crypto";
@@ -138,6 +140,24 @@ router.use(async (req, res, next) => {
   next();
 });
 import { isRunning as live } from "./lesson";
+router.post("/config-examples", async (req,res)=>{
+  const lesson=load(res.locals.id);
+  const scene=lesson.board.find(s=>s.id===req.body?.scene);
+  if(!scene || !configScene(lesson,scene)) return res.json([]);
+  const target=await configTarget(lesson);
+  if(!target) return res.json([]);
+  const examples=await configExamples(target,scene);
+  if(examples.length && lesson.target.repo!==target.repo){
+    const current=load(lesson.id);
+    const saved=current.investigation?.pins.find(p=>p.repo===target.repo) ?? current.configPin;
+    if(saved && saved.head!==target.head) return res.json([]);
+    if(!saved){
+      current.configPin=target;
+      save(current);
+    }
+  }
+  res.json(examples);
+});
 router.get(["/", "/open"], (_req, res) =>
   res.json(publicState(load(res.locals.id))),
 );

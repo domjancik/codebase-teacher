@@ -1,3 +1,4 @@
+import {ConfigExamples,useConfigExamples} from "./ConfigExamples";
 import { FloatingNote } from "./FloatingNote";
 import { lessonFields } from "./location";
 import { ScenePanel, type Ask, type Walk, type Seek } from "./ScenePanel";
@@ -142,6 +143,7 @@ export function Board({
       : routeFor(primary, scenario).steps[position.index]
     )?.id;
   const preview = primary?.id.startsWith("draft-");
+  const examples = useConfigExamples(l,primary);
   useEffect(() => {
     if (!primary || !shownStep || preview) return;
     const view = {
@@ -277,6 +279,7 @@ export function Board({
     scenario,
     pins,
     spotlight,
+    examples,
   ]);
   if (!primary)
     return (
@@ -431,6 +434,9 @@ export function Board({
       )}
       <div className="materialGrid">
         <div className="primaryMaterial">{panel(primary)}</div>
+        {!!examples?.length && <ConfigExamples examples={examples}
+          active={narrated===primary && target?.stepId || shownStep}
+          pointing={!!target && narrated===primary && !!target.stepId}/>}
         {extras.map((key) => {
           const scene = l.board.find((s) => "scene:" + s.id === key);
           const ref = l.evidence.find((e) => "source:" + e.id === key);

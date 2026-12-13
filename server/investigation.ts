@@ -180,6 +180,10 @@ export async function investigate(
   const needed = [...new Set([...names, ...thread.missing])].filter(
     (name) => !thread.pins.some((p) => short(p.repo) === name),
   );
+  if (l.configPin && needed.includes("demo-cd")) {
+    thread.pins.push(l.configPin);
+    needed.splice(needed.indexOf("demo-cd"),1);
+  }
   for (const peer of await investigationPeers(needed, l.target)) {
     signal.throwIfAborted();
     try {

@@ -922,7 +922,7 @@ export function startTurn(
           const ref=bundle.find(e=>"source:"+e.id===key);
           return ref ? [ref.path+" ("+ref.id+")"] : [];
         })}),
-        ...((guided || diagram || walk) && {materialsRule:"Use showSource=null by default. When teaching a specific line, contrasting a guide with code, or demonstrating a test or change, use one exact evidence ID cited in the claim for showSource. It opens that excerpt alongside the diagram and moves the teacher pointer there. Quote a short unique inline code identifier to pinpoint its line. Never invent IDs."}),
+        ...((guided || diagram || walk) && {materialsRule:"For configuration changes, show the exact cited YAML or code excerpt when available. Name the service and environment, and use the exact key in backticks. Separate hypothetical edits from committed values. Use showSource=null for unrelated claims. When teaching a specific line, contrasting a guide with code, or demonstrating a test or change, use one exact evidence ID cited in the claim for showSource. It opens that excerpt alongside the diagram and moves the teacher pointer there. Quote a short unique inline code identifier to pinpoint its line. Never invent IDs."}),
         activeScene: walk ? {scene:walk.id} : l.view,
         ...(walk && {walkthrough:walkthroughPrompt(walk,scenario)}),
         ...(node && parent?.type === "graph" && {
@@ -1234,7 +1234,7 @@ function investigationLinks(l: Lesson) {
 
 export function publicState(l: Lesson) {
   const hidden = l.target.mode !== "Explain" && !l.board.length;
-  const { model, pendingTurn, ...state } = l;
+  const { model, pendingTurn, configPin, ...state } = l;
   const job = jobs.get(l.id);
   return {
     ...state,

@@ -62,6 +62,8 @@ Tap a dotted term such as **Argo Events** in a teacher reply for a built-in defi
 
 ### Teaching board
 
+
+
 **Add material** opens another scene or evidence excerpt beside the lesson. Use the evidence buttons for the current step to add its exact sources. **Keep on board** retains a teacher suggestion across turns. **Pin scene** holds the main view while the teacher works elsewhere. **Follow teacher** resumes navigation. Use **Make primary** to work from a companion diagram. Removing a material leaves the lesson history intact.
 
 Select a scenario and choose **Walk through** to narrate its steps. The teacher follows the active stop and can open a cited excerpt to point at a specific line. **Listen from here** replays an available narration with voice connected. **Play steps** previews the visual sequence manually. Lesson links remember kept materials, selected paths and positions. A diagram still being generated becomes available for pinning when the turn finishes.

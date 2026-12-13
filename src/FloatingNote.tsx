@@ -66,7 +66,7 @@ export function FloatingNote({
       };
       const obstacles = Array.from(
         board.querySelectorAll(
-          ".teachingMap,.flowFrame,.source,.boardNav,.subject,.materialBar,.scene h2,.kicker,.scenario,.playbar,.stepControls,.evidence,[data-teacher-pointer]",
+          ".configExamples,.teachingMap,.flowFrame,.source,.boardNav,.subject,.materialBar,.scene h2,.kicker,.scenario,.playbar,.stepControls,.evidence,[data-teacher-pointer]",
         ),
         (node) => node.getBoundingClientRect(),
       ).filter(

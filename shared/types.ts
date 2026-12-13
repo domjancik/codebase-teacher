@@ -144,6 +144,7 @@ export type DiagramFocus = { scene: string; step: string; expand: boolean };
 export type LessonAction = "investigate" | "answer" | "explain" | "hint" | "skip" | "research" | "prepare";
 export type Concept = { messageId: string; cue: number; start: number; term: string; context: string };
 export type Lesson = {
+  configPin?: LessonTarget;
   investigation?: Investigation;
   reportCount?: number;
   tangents?: { after?: string; id: string; title: string }[];
