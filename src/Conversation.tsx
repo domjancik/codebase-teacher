@@ -7,11 +7,9 @@ import "./conversation.css";
 export function Conversation({
   messages,
   children,
-  spoken,
 }: {
   messages: Message[];
   children: ReactNode;
-  spoken?: string;
 }) {
   const turns: (Message & { reply?: string })[] = [];
   for (const message of messages) {
@@ -35,7 +33,7 @@ export function Conversation({
   const following = useRef(true);
   const selected = useRef<string | null>(null);
   const last = messages.at(-1);
-  const previousSpeech = useRef(spoken);
+  const lastTop = useRef(0);
   const current = Math.max(0, Math.min(index, turns.length - 1));
   const article = (id: string) => document.getElementById("reply-" + id);
   const behavior = () =>
@@ -52,10 +50,15 @@ export function Conversation({
       el.scrollTop = top + Math.sign(el.scrollTop - top) * el.clientHeight;
     el.scrollTo({ top, behavior: behavior() });
   }
-  function sync() {
+  function sync(scrolled = false) {
     const el = viewport.current;
     if (!el?.clientHeight) return;
-    const bottom = el.scrollHeight - el.clientHeight - el.scrollTop < 14;
+    const bottom = el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+    // Content growth and wheel gestures at the end aren't requests to leave
+    // the latest reply. Only actual upward travel or turn navigation pauses it.
+    if (scrolled && el.scrollTop < lastTop.current && !bottom)
+      following.current = false;
+    lastTop.current = el.scrollTop;
     setAway(!bottom);
     if (bottom) setUnread(false);
     const chosen = turns.findIndex((t) => t.id === selected.current);
@@ -67,8 +70,7 @@ export function Conversation({
       }
       return;
     }
-    if (!el.querySelector("mark.spokenCue") || bottom)
-      following.current = bottom;
+    if (bottom) following.current = true;
     let i = turns.length - 1;
     if (!bottom)
       while (
@@ -80,7 +82,6 @@ export function Conversation({
   }
   function manual() {
     selected.current = null;
-    following.current = false;
   }
   function jump(i: number) {
     const el = viewport.current;
@@ -113,20 +114,9 @@ export function Conversation({
   useLayoutEffect(() => {
     const el = viewport.current!;
     if (!el.clientHeight) return;
-    const gap = previousSpeech.current && !spoken;
-    previousSpeech.current = spoken;
-    if (gap) return;
-    if (following.current) {
-      const cue = el.querySelector("mark.spokenCue");
-      if (cue) {
-        const box = el.getBoundingClientRect(),
-          line = cue.getBoundingClientRect();
-        if (line.top < box.top || line.bottom > box.bottom)
-          el.scrollTop += line.top - box.top - 12;
-      } else el.scrollTop = el.scrollHeight;
-    }
+    if (following.current) el.scrollTop = el.scrollHeight;
     sync();
-  }, [last?.id, last?.text, messages.length, spoken]);
+  }, [last?.id, last?.text, messages.length]);
   useLayoutEffect(() => {
     if (!following.current && last?.role === "teacher") setUnread(true);
   }, [last?.id, last?.text]);
@@ -134,7 +124,7 @@ export function Conversation({
     const el = viewport.current!;
     const resize = new ResizeObserver(() => {
       if (!el.clientHeight) return;
-      if (following.current && !el.querySelector("mark.spokenCue"))
+      if (following.current)
         el.scrollTop = el.scrollHeight;
       sync();
     });
@@ -252,7 +242,7 @@ export function Conversation({
         role="log"
         ref={viewport}
         tabIndex={-1}
-        onScroll={sync}
+        onScroll={() => sync(true)}
         onWheel={manual}
         onTouchMove={manual}
         onPointerDown={(e) => {
@@ -272,7 +262,7 @@ export function Conversation({
             manual();
         }}
       >
-        <div onClickCapture={e => { if ((e.target as Element).closest("summary")) manual(); }}>{children}</div>
+        <div>{children}</div>
       </div>
       {away && !open && (
         <button

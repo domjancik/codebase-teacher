@@ -870,8 +870,7 @@ function App() {
                   e.currentTarget.focus({preventScroll:true});
               }}>
               {progressView}
-              <Conversation key={l.id+":"+!!l.investigation} messages={l.partial ? [...l.messages, l.partial] : l.messages}
-                spoken={spokenCue ? spokenCue.messageId+"-"+spokenCue.index : undefined}>
+              <Conversation key={l.id+":"+!!l.investigation} messages={l.partial ? [...l.messages, l.partial] : l.messages}>
                 {tangentLinks()}
                 {(l.partial ? [...l.messages, l.partial] : l.messages).map((m) => (
                   <React.Fragment key={m.id}>
