@@ -1,7 +1,4 @@
 export type Mood = "standby" | "ready" | "reading" | "speaking" | "listening";
-// The teacher's face. Mood drives CSS animations (blink, scanning pupils,
-// mouth bars, listening halo); the microphone level reaches it through the
-// --level custom property set on .app.
 export function Avatar({
   mood,
   size = 168,
@@ -89,13 +86,7 @@ export function Avatar({
           <ellipse className="cheek" cx="138" cy="118" rx="7" ry="4" />
           <path className="mouth smile" d="M86 122 q14 12 28 0" />
           <path className="mouth flat" d="M89 123 h22" />
-          <g className="mouth bars">
-            <rect x="84" y="118" width="5" height="10" rx="2.5" />
-            <rect x="92" y="114" width="5" height="18" rx="2.5" />
-            <rect x="100" y="110" width="5" height="26" rx="2.5" />
-            <rect x="108" y="114" width="5" height="18" rx="2.5" />
-            <rect x="116" y="118" width="5" height="10" rx="2.5" />
-          </g>
+          <ellipse className="mouth talking" cx="100" cy="123" rx="13" ry="10" />
         </g>
         <g className="thinking">
           <circle cx="156" cy="58" r="4" />

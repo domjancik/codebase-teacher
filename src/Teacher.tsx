@@ -33,10 +33,13 @@ const fallbackMood: Partial<Record<TeacherState, Mood>> = {
 export const Teacher = memo(function Teacher({
   state,
   level,
+  mouthOpening,
 }: {
   state: TeacherState;
   level?: RefObject<number>;
+  mouthOpening?: () => number;
 }) {
+  const figure = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     scene = useRef<TeacherScene | null>(null),
     latest = useRef(state),
@@ -54,6 +57,7 @@ export const Teacher = memo(function Teacher({
           window.matchMedia("(prefers-reduced-motion: reduce)").matches,
         );
         made.level = () => level?.current ?? 0;
+        if (mouthOpening) made.mouthOpening = mouthOpening;
         made.setState(latest.current);
         scene.current = made;
         sizes = new ResizeObserver(() => made.resize());
@@ -72,8 +76,23 @@ export const Teacher = memo(function Teacher({
   useEffect(() => {
     scene.current?.setState(state);
   }, [state]);
+  useEffect(() => {
+    const el = figure.current;
+    if (!flat || !el || !mouthOpening || state !== "speaking" ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let frame: number;
+    const draw = () => {
+      el.style.setProperty("--mouth-open", String(mouthOpening()));
+      frame = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => {
+      cancelAnimationFrame(frame);
+      el.style.removeProperty("--mouth-open");
+    };
+  }, [flat, state, mouthOpening]);
   return (
-    <div className="teacherFigure" data-state={state} aria-hidden="true">
+    <div ref={figure} className="teacherFigure" data-state={state} aria-hidden="true">
       {flat ? (
         <Avatar mood={fallbackMood[state] ?? "ready"} />
       ) : (

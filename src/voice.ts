@@ -1,3 +1,4 @@
+import { SpeechLevel } from "./speech-level";
 import { acknowledgments, clipPath, fallbackChoice, isAcknowledgment } from "../shared/acknowledgments";
 import { request } from "./api";
 import { VoiceTurn } from "./voice-turn";
@@ -34,6 +35,10 @@ export class LessonVoice {
   private listenOnly = false;
   private stream?: MediaStream;
   private ctx?: AudioContext;
+  private output?: SpeechLevel;
+  mouthOpening() {
+    return this.speaking ? this.output?.read() ?? 0 : 0;
+  }
   private audio?: HTMLAudioElement;
   private nextAudio?: HTMLAudioElement;
   private narration?: Narration;
@@ -66,6 +71,14 @@ export class LessonVoice {
     return this.handsFree && this.speaking;
   }
   async open(listenOnly = false) {
+    // Unlock Web Audio during the user's click, before the network handshake.
+    try {
+      this.ctx = new AudioContext();
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+      this.output = new SpeechLevel(this.ctx);
+    } catch (error) {
+      if (!listenOnly && !this.ctx) throw error;
+    }
     if (listenOnly) {
       this.listenOnly = true;
       this.listening = false;
@@ -85,7 +98,7 @@ export class LessonVoice {
       this.stream.getTracks().forEach((t) => t.stop());
       return;
     }
-    this.ctx = new AudioContext();
+    this.ctx ??= new AudioContext();
     const analyser = this.ctx.createAnalyser();
     this.ctx.createMediaStreamSource(this.stream).connect(analyser);
     const samples = new Uint8Array(512);
@@ -292,6 +305,7 @@ export class LessonVoice {
     clearTimeout(this.acknowledgmentTimer);
     this.acknowledgmentTurn = null;
     this.generation++;
+    this.output?.detach();
     for (const audio of [this.audio, this.nextAudio]) {
       if (!audio) continue;
       audio.onplaying = audio.onended = audio.onerror = audio.onwaiting = audio.onpause = null;
@@ -423,6 +437,7 @@ export class LessonVoice {
     }
   }
   private async startAudio(audio: HTMLAudioElement, blocked?:()=>void) {
+    if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => {});
     audio.playbackRate = this.rate;
     try { await audio.play(); } catch (error) {
       if(this.audio !== audio || this.narration?.paused)return;
@@ -433,6 +448,7 @@ export class LessonVoice {
   private play(audio: HTMLAudioElement, cue: SpokenCue, attempt=0) {
     const generation = this.generation;
     const current = () => generation === this.generation && this.audio === audio;
+    this.output?.attach(audio);
     this.audio = audio;
     this.nextAudio = undefined;
     audio.onplaying = () => {

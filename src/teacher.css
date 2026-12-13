@@ -93,27 +93,9 @@
   stroke-linecap: round;
 }
 .avatar .mouth.flat,
-.avatar .mouth.bars,
+.avatar .mouth.talking,
 .avatar .thinking {
   display: none;
-}
-.avatar .mouth.bars rect {
-  fill: #3f5b3f;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: bars 0.55s ease-in-out infinite alternate;
-}
-.avatar .mouth.bars rect:nth-child(2) {
-  animation-delay: -0.15s;
-}
-.avatar .mouth.bars rect:nth-child(3) {
-  animation-delay: -0.3s;
-}
-.avatar .mouth.bars rect:nth-child(4) {
-  animation-delay: -0.45s;
-}
-.avatar .mouth.bars rect:nth-child(5) {
-  animation-delay: -0.1s;
 }
 .avatar .thinking circle {
   fill: #fff;
@@ -164,12 +146,16 @@
   fill: #d7c46a;
   animation: pulse 0.9s infinite alternate;
 }
-/* speaking: mouth bars, halo glow, brows up */
+/* speaking: voice-driven mouth, halo glow, brows up */
 .avatar.speaking .mouth.smile {
   display: none;
 }
-.avatar.speaking .mouth.bars {
+.avatar.speaking .mouth.talking {
   display: block;
+  fill: #3f5b3f;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleY(calc(.14 + .86 * var(--mouth-open, 0)));
 }
 .avatar.speaking .halo {
   opacity: 1;
@@ -246,14 +232,6 @@
   }
   to {
     transform: translateX(4px);
-  }
-}
-@keyframes bars {
-  from {
-    transform: scaleY(0.35);
-  }
-  to {
-    transform: scaleY(1);
   }
 }
 @keyframes halo {

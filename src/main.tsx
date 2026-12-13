@@ -591,6 +591,7 @@ function App() {
       throw e;
     }
   }
+  const mouthOpening = useCallback(() => voice.current?.mouthOpening() ?? 0, []);
   const seekSentence = useCallback((messageId: string, index: number) => {
     const lesson = current.current;
     const partial = lesson?.partial?.id === messageId;
@@ -797,7 +798,7 @@ function App() {
           {narrow && (
             <div className="strip presence" data-state={teacherState}>
               <div className="stripFigure">
-                <Teacher state={teacherState} level={level} />
+                <Teacher state={teacherState} level={level} mouthOpening={mouthOpening} />
               </div>
               <div>
                 <strong>Teacher</strong>
@@ -1131,7 +1132,7 @@ function App() {
                 </details>
                 <Board key={lessonVersion} l={l} openScene={openScene} seek={voiceStatus?seekSentence:undefined} onInterrupt={()=>voice.current?.stopSpeech()} spokenCue={spokenCue} caption={captioned && docked ? spokenCue?.text || caption || progress || undefined : undefined}
                   teacher={docked && !narrow && <div className="lessonTeacher presence" data-state={teacherState}>
-                    <div className="floatingFigure"><Teacher state={teacherState} level={level}/></div>
+                    <div className="floatingFigure"><Teacher state={teacherState} level={level} mouthOpening={mouthOpening}/></div>
                     <button onClick={()=>setMinimised(true)} title="Minimise the teacher" aria-label="Minimise the teacher"><Minimize2 size={14}/></button>
                     {statusChip}
                   </div>}
@@ -1161,7 +1162,7 @@ function App() {
                       minimised ? "Show the teacher" : "Minimise the teacher"
                     }
                   >
-                    <Teacher state={teacherState} level={level} />
+                    <Teacher state={teacherState} level={level} mouthOpening={mouthOpening} />
                   </button>
                   {minimised ? (
                     statusChip

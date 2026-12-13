@@ -283,6 +283,7 @@ function shadowTexture() {
 export class TeacherScene {
   /** Reads the live microphone level (0..1) without touching React state. */
   level: () => number = () => 0;
+  mouthOpening: () => number = () => 0;
   private renderer: WebGLRenderer;
   private scene = new Scene();
   private camera = new PerspectiveCamera(27, 1, 0.1, 50);
@@ -644,8 +645,7 @@ export class TeacherScene {
       lookX += Math.sin(t * 0.7) * 0.2;
       glow = 0.35 + 0.9 * ((t * 0.45) % 1); // the bulb charges up, again and again
     } else if (state === "speaking") {
-      const syllable = Math.abs(Math.sin(t * 9.3) * Math.sin(t * 3.9 + 1.3));
-      mouth = 0.25 + 0.75 * syllable;
+      mouth = this.mouthOpening();
       pitch += Math.sin(t * 3.1) * 0.045;
       roll += Math.sin(t * 1.3) * 0.04;
       ly += Math.sin(t * 2.6) * 0.1;
@@ -653,7 +653,6 @@ export class TeacherScene {
       lx -= Math.max(0, Math.sin(t * 1.3)) * 0.12;
       rx += Math.max(0, Math.sin(t * 1.3 + 2)) * 0.14;
     } else if (state === "listening") {
-      mouth = 0.12;
       pitch += Math.sin(t * 2.2) * 0.02 + level * 0.05; // small nods while hearing
       lift += level * 0.04;
     } else if (state === "pointing") {
