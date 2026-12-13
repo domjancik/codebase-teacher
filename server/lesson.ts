@@ -284,11 +284,23 @@ function supportedExplanation(l: Lesson, draft: Output): Output | null {
   });
   if (!claims.some((c) => c.kind !== "unresolved" && c.evidence.length))
     return null;
+  // Topic annotations index the original claims. Drop credit for removed
+  // claims and re-anchor the rest to the surviving evidence.
+  function remap<T extends {claim: number}>(point: T | null | undefined) {
+    if (!point) return null;
+    const claim = claims.indexOf(draft.claims[point.claim]);
+    return claim < 0 ? null : {...point, claim};
+  }
   const goal = l.target.pr
     ? "What the pull request changes"
     : "What the sources show";
   return {
     ...draft,
+    ...(draft.coverage && {
+      coverage: draft.coverage.flatMap(point => remap(point) ?? []),
+      introduced: remap(draft.introduced),
+      understanding: remap(draft.understanding),
+    }),
     flow: [],
     claims,
     goal,
@@ -824,6 +836,7 @@ export function startTurn(
       const coaching = !walk && l.target.mode === "Teach-back" && requested === "answer" && !diagram;
       const guided = !walk && l.target.mode === "Explain" && !diagram && !privatePass &&
         ["answer","explain"].includes(action);
+      const validationMode = (direction: boolean) => direction ? "steer" : guided ? "guided" : requested;
       const pace = pacing(l, text);
       const cards = walk || privatePass || l.target.mode === "Align a feature" ? [] : memory(l);
       const lastPrompt = l.messages.filter(m=>m.role==="teacher" && !m.superseded && !m.failure).at(-1);
@@ -885,7 +898,7 @@ export function startTurn(
           objective: guides
             ? "Teach the model documented in the supplied pinned guides. Cite the relevant guide excerpts. Use intended for documented guidance. Leave live deployment state and undocumented implementation details unresolved."
             : course
-              ? "Teach the shared path first. Follow the progression across turns and use the latest learner request to choose depth. State where evidence stops. Never infer a handoff just because two operations have similar names."
+              ? "Teach the shared path first. Use implemented for behavior shown in code, tested for tests, and intended only for documented design. Follow the progression across turns and use the latest learner request to choose depth. State where evidence stops. Never infer a handoff just because two operations have similar names."
               : "Teach the selected track objective using the supplied pinned sources. Call out missing links in the path.",
           ...(course && {
             progression: [
@@ -1016,7 +1029,7 @@ export function startTurn(
             if (ids.some(id => !bundle.some(e => e.id === id))) return;
             let block: TeacherTurn;
             try {
-              block = validate(l, draft, draft.learnerIntent === "direction" ? "steer" : requested, walk);
+              block = validate(l, draft, validationMode(draft.learnerIntent === "direction"), walk);
             } catch { return; }
             if (job.partial && !block.reply.startsWith(job.partial.text + "\n\n")) return;
             firstTextMs ??= Date.now() - started;
@@ -1059,7 +1072,7 @@ export function startTurn(
           }
           if (declineDiagram) out.flow = [];
           if (guided) out = pacedReply(out, pace.count, l.checks !== false || out.learnerIntent === "hint only" || out.next === "clarify");
-          accepted = validate(l, out, directionOnly ? "steer" : guided ? "guided" : requested, walk);
+          accepted = validate(l, out, validationMode(directionOnly), walk);
           validationMs += Date.now() - checking;
           if (diagram && accepted.board?.type !== "graph")
             throw Error("The teacher could not build a diagram from the cited sources. Retry this turn.");
@@ -1073,7 +1086,7 @@ export function startTurn(
           const supported = supportedExplanation(l, out);
           if (supported && !diagram) {
             out = supported;
-            accepted = validate(l, out, directionOnly ? "steer" : requested, walk);
+            accepted = validate(l, out, validationMode(directionOnly), walk);
             break;
           }
           if (request !== prompt) throw error;

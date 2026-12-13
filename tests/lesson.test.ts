@@ -566,6 +566,34 @@ test("Explain keeps sourced behavior when the design rationale is missing", asyn
   assert.match(saved.card.decisions.join(" "), /reason for the change/);
 });
 
+test("guided Explain recovery keeps optional checks and reindexes surviving topics", async () => {
+  for (const checks of [true, false]) {
+    const x = await newLesson({...f.input,baseRef:null}, "Explain", "codex", "Dev");
+    x.target.track = {trackId:"application-shell",repositoryId:"dashboard",paths:["src"],
+      title:"Dashboard",description:"Boot and routes"};
+    x.checks = checks;
+    save(x);
+    const question = "What does the handler wait for?";
+    const finished = waitEvent(x.id, "completed");
+    startTurn(x.id, "", "explain", {
+      async *run() {
+        yield {type:"completed", value:{
+          ...out, question, flow: [],
+          claims:[{text:"The team wanted lower latency.",kind:"intended",evidence:[ref.id]}, expected],
+          introduced:{topic:"Routing",claim:1},
+          coverage:[{topic:"Dashboard boot",claim:0}],
+        }};
+      },
+    });
+    await finished;
+    const reply = load(x.id).messages.at(-1)!;
+    assert.equal(reply.text, checks ? expected.text + "\n\n" + question : expected.text);
+    assert.deepEqual(reply.coveredTopics, []);
+    assert.deepEqual(reply.startedTopics, ["Routing"]);
+    assert.equal(reply.topicNotes?.[0].text,expected.text);
+  }
+});
+
 test("Explain requests concrete behavior when the first draft contains only intent", async () => {
   const x = await newLesson(f.input, "Explain", "codex", "Dev");
   let calls = 0;
