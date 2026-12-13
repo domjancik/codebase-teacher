@@ -309,6 +309,8 @@ try {
     .filter({ hasText: "Here is the ending." })
     .waitFor();
   assert.deepEqual(await pointed.allTextContents(),["Queue"]);
+  assert.equal(await p.getByLabel("Scene step").inputValue(),"1");
+  assert.equal(await p.locator(".nearNote .captions").innerText(),"Here is the ending.");
   await p.waitForFunction(() => window.pointerMoves.length === 1);
   await marker.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
   const dot = await marker.boundingBox();
@@ -353,6 +355,33 @@ try {
   );
   await p.getByTitle("Pause narration").waitFor();
   assert.equal(events.length, 3);
+  // Attach two sources and a second diagram while keeping the original route.
+  lesson.evidence.push({...lesson.evidence[0],id:"test",kind:"test",path:"handler.test.ts",text:"expect(accept()).toBe(202)"});
+  lesson.board.push({
+    id:"pipeline",type:"graph",title:"Release pipeline",revision:lesson.target.head,freshness:"current",
+    evidence:["src"],steps:["Build","Test","Rollout","Stop"].map(id=>({id,node:id,label:id+" explanation",evidence:["src"]})),
+    edges:[{from:"Build",to:"Test"},{from:"Test",to:"Rollout"},{from:"Test",to:"Stop"}],
+    scenarios:[{name:"Release",steps:["Build","Test","Rollout"]},{name:"No tag",steps:["Build","Test","Stop"]}],
+  });
+  lesson.seq++;
+  await emit();
+  const add=p.getByLabel("Add material");
+  for (const id of ["source:src","source:test","scene:pipeline"]) await add.selectOption(id);
+  await p.locator(".material .mapNode").last().waitFor();
+  assert.equal(await p.locator(".material .source").count(),2);
+  assert.equal(await p.locator(".primaryMaterial .flowStop").count(),2);
+  const params=new URL(p.url()).searchParams;
+  assert.equal(params.get("materials"),"source:src,source:test,scene:pipeline");
+  await p.getByLabel("Scenario").selectOption("1");
+  await p.locator(".material .mapNode").last().click();
+  assert.equal(await p.locator(".material .mapNode[aria-pressed=true]").innerText().then(t=>t.includes("Stop")),true);
+  assert.equal(await p.locator(".primaryMaterial .flowStop[aria-pressed=true] strong").innerText(),"Queue");
+  await p.waitForFunction(()=>new URL(location.href).searchParams.get("at")==="pipeline:1:2");
+  await p.reload();
+  await p.locator(".material .mapNode[aria-pressed=true]").filter({hasText:"Stop"}).waitFor();
+  assert.equal(await p.locator(".primaryMaterial .flowStop[aria-pressed=true] strong").innerText(),"Queue");
+  await p.getByRole("button",{name:"Remove handler.test.ts"}).click();
+  assert.equal(await p.locator(".material .source").count(),1);
   await p.setViewportSize({ width: 390, height: 844 });
   await p.waitForTimeout(250);
   assert.equal(
@@ -409,7 +438,7 @@ try {
   assert.equal(await p.locator(".message").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "Chrome verified recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
+    "Chrome verified material and scenario restoration, cue alignment, recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
   );
 } finally {
   await b.close();

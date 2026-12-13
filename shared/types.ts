@@ -70,6 +70,7 @@ export type MentalModel = {
   unknowns: string[];
 };
 export type Step = {
+  group?: string;
   node?: string;
   id: string;
   label: string;
@@ -78,6 +79,7 @@ export type Step = {
   kind?: Claim["kind"];
 };
 type SceneBase = {
+  layout?: import("./presentation").Layout;
   flow?: import("./flow").FlowStop[];
   parentId?: string;
   scenarios?: { name: string; steps: string[] }[];
@@ -97,6 +99,9 @@ export type BoardScene = SceneBase &
     | { type: "comparison" }
   );
 export type Message = {
+  scenario?:number;
+  spotlights?: {text:string;id:string}[];
+  materials?: string[];
   coveredTopics?: string[];
   reviewId?: string;
   failure?: boolean;
@@ -143,9 +148,9 @@ export type Lesson = {
   pace?: import("./flow").Pace;
   checks?: boolean;
   partial?: Message;
-  pendingTurn?: { visibleScene?: string; focus?: DiagramFocus; action: LessonAction; text: string; previousState: string };
+  pendingTurn?: { scenario?: number; visibleScene?: string; focus?: DiagramFocus; action: LessonAction; text: string; previousState: string };
   phase?: "retrieving" | "composing" | null;
-  view?: { scene: string; step: string; pinned: boolean };
+  view?: import("./presentation").BoardView;
   id: string;
   target: LessonTarget;
   provider: Provider;

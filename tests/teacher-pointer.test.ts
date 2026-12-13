@@ -51,3 +51,11 @@ test("source focus narrows to one line only for unambiguous quoted identifiers",
   assert.equal(pointerLine("build();\ndeploy();", ["build", "deploy"]), undefined);
   assert.equal(pointerLine("build();", []), undefined);
 });
+
+test("a narrated guide quotation belongs to its selected excerpt and sentence",()=>{
+  const label='CI checks the commit. The guide says “Only commits **scoped to the service** count”.';
+  const reply={...message,text:label,spotlights:[{text:label,id:evidence.id}],pointing:[{text:label,stop:0,evidence:[evidence.id]}]};
+  const track=pointerTrack(reply,scene,[evidence],"abc");
+  assert.equal(track.get(0)?.quotes,undefined);
+  assert.deepEqual(track.get(1)?.quotes,["Only commits scoped to the service count"]);
+});

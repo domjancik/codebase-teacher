@@ -149,7 +149,6 @@ button.outline,
 .actions button,
 .playbar button,
 .evidence button,
-.steps button,
 .message > button:not(.editReply) {
   background: #fff;
   box-shadow: inset 0 0 0 1px var(--line);
@@ -157,8 +156,7 @@ button.outline,
 button.outline:hover:not(:disabled),
 .actions button:hover:not(:disabled),
 .playbar button:hover:not(:disabled),
-.evidence button:hover:not(:disabled),
-.steps button:hover:not(:disabled) {
+.evidence button:hover:not(:disabled) {
   background: var(--tint);
 }
 button.primary {
@@ -572,26 +570,10 @@ input::placeholder { color: #77837a; }
   font-size: var(--fs-ui);
   color: var(--soft);
 }
-.steps {
-  display: grid;
-  gap: 8px;
-}
-.steps button {
-  text-align: left;
-  justify-content: start;
-  align-items: baseline;
-  gap: 10px;
-  line-height: 1.5;
-  padding: 11px 14px;
-  color: var(--ink);
-}
 .stepText {
   flex: 1;
   min-width: 0;
   overflow-wrap: break-word;
-}
-.steps:not(.graph) .stepText {
-  font-size: var(--fs-read);
 }
 .stepText .lead {
   display: block;
@@ -603,52 +585,15 @@ input::placeholder { color: #77837a; }
 }
 .stepText code,
 .scene h2 code,
-.relationshipGroup code {
+.mapNode code {
   font-size: var(--fs-ui);
   background: var(--tint);
   color: var(--deep);
   border-radius: 4px;
   padding: 1px 5px;
 }
-.steps .selected code {
-  background: #fff;
-}
 .scene h2 code {
   font-size: 0.85em;
-}
-.relationshipGroup button[aria-pressed="true"] code {
-  background: #ffffff26;
-  color: inherit;
-}
-.steps b {
-  font-family: var(--mono);
-  font-size: var(--fs-meta);
-  font-weight: 600;
-  color: var(--muted);
-}
-.steps .selected {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-.steps.graph {
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  align-items: start;
-}
-/* Graph steps are cards: icon and kind on the first row, the text below. */
-.steps.graph button {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-}
-.steps.graph .stepText {
-  flex-basis: 100%;
-}
-.steps.graph button > svg:last-child {
-  display: none;
-}
-.comparison button {
-  display: grid;
-  gap: 5px;
 }
 .kind {
   font-size: var(--fs-meta);
@@ -761,24 +706,6 @@ input::placeholder { color: #77837a; }
 }
 .token {
   color: #bfe0a6;
-}
-.graphMap {
-  display: block;
-  width: min(100%, 480px);
-  margin: 12px auto 20px;
-}
-.graphMap g {
-  cursor: pointer;
-}
-.graphMap text {
-  font: 12px var(--mono);
-}
-.relationshipGroup button {
-  font: 600 var(--fs-ui) / 1.4 var(--mono);
-}
-.relationshipGroup li span {
-  font-size: var(--fs-ui);
-  color: var(--soft);
 }
 .emptyBoard {
   max-width: 560px;

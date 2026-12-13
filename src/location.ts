@@ -1,3 +1,8 @@
+import {
+  materialsFor,
+  restorePositions,
+  encodePositions,
+} from "../shared/presentation";
 import type { Lesson } from "../shared/types";
 
 type Fields = Record<string, string | undefined>;
@@ -37,7 +42,26 @@ export function linkedView(lesson: Lesson, params: URLSearchParams) {
   const step =
     scene.steps.find((s) => s.id === params.get("step")) ?? scene.steps[0];
   if (!step) return lesson.view;
+  const materials = materialsFor(
+    lesson,
+    (params.get("materials") ?? "").split(","),
+  );
+  const positions = encodePositions(
+    restorePositions(lesson.board, materials, params.get("at") ?? ""),
+    materials,
+  );
+  const scenario = Number(params.get("scenario") ?? NaN);
+  const stop = Number(params.get("stop") ?? NaN);
   return {
+    ...(positions && { positions }),
+    ...(materials.length && { materials }),
+    ...(scenario === -1 || scene.scenarios?.[scenario]?.steps.includes(step.id)
+      ? { scenario }
+      : {}),
+    ...(scene.flow?.[stop] &&
+    scene.steps[scene.flow[stop].claim]?.id === step.id
+      ? { stop }
+      : {}),
     scene: scene.id,
     step: step.id,
     pinned: params.get("pin") === "1" || scene !== lesson.board[0],

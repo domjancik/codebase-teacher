@@ -18,10 +18,10 @@ export function Flow({
   select,
 }: {
   scene: BoardScene;
-  active?: string;
+  active?: number;
   pointer?: string;
   pointerIndex?: number;
-  select: (id: string) => void;
+  select: (index: number) => void;
 }) {
   const flow = scene.flow!;
   return (
@@ -44,11 +44,11 @@ export function Flow({
             <li key={i}>
               <button
                 className="flowStop"
-                aria-pressed={pointer ? pointed : step.id === active}
+                aria-pressed={pointer ? pointed : i === active}
                 data-teacher-pointer={
                   pointed ? "handoff" : undefined
                 }
-                onClick={() => select(step.id)}
+                onClick={() => select(i)}
               >
                 <span className="flowLink" data-type={stop.via}>
                   {i > 0 && (

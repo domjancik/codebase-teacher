@@ -5,6 +5,8 @@ import type { BoardScene, EvidenceRef, Message } from "../shared/types";
 export type PointerTarget = {
   stepId?: string;
   flowIndex?: number;
+  source?:string;
+  quotes?:string[];
   evidence: string[];
   literals: string[];
 };
@@ -29,10 +31,12 @@ export function pointerTrack(message: Message, scene: BoardScene, evidence: Evid
     const start = text.indexOf(block);
     if (start < 0 || start !== text.lastIndexOf(block)) return;
     const offset = speechCues(text.slice(0, start)).length;
+    const source=message.spotlights?.find(s=>s.text===label && ids.includes(s.id))?.id;
     const literals = Array.from(label.matchAll(/`([^`\n]+)`/g), m => m[1]);
     for (const [i, sentence] of speechCues(label).entries()) {
       if (cues[offset + i] === sentence) {
-        track.set(offset + i, { stepId, ...(flowIndex !== undefined && {flowIndex}), evidence: ids, literals: literals.filter(s => sentence.includes(s)) });
+        const quotes=source ? Array.from(sentence.matchAll(/[“"]([^"”\n]{12,})[”"]/g),match=>match[1]) : [];
+        track.set(offset + i, { stepId, ...(quotes.length && {quotes}), ...(source && {source}), ...(flowIndex !== undefined && {flowIndex}), evidence: ids, literals: literals.filter(s => sentence.includes(s)) });
       }
     }
   }

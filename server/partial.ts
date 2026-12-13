@@ -4,6 +4,8 @@ import { output, type Output } from "./runner";
 
 const claim = output.shape.claims.element.extend({
   node: z.string().optional(),
+  group: z.string().optional(),
+  showSource:z.string().nullable().optional(),
   stop: z.number().int().optional(),
 });
 const prefix = z

@@ -405,7 +405,10 @@ function App() {
     voice.current?.stopSpeech();
     void act(async()=>{ reconcile(await request<Lesson>(path(destination),{}),version); });
   }
-  const visibleScene = () => new URLSearchParams(location.search).get("scene") || undefined;
+  function boardContext() {
+    const params=new URLSearchParams(location.search);
+    return {visibleScene:params.get("scene") || undefined,scenario:params.has("scenario") ? Number(params.get("scenario")) : undefined};
+  }
   async function command(action: string, text = "") {
     if (!l) return;
     const version = epoch.current, submitted = draftVersion.current;
@@ -413,7 +416,7 @@ function App() {
     await request(path("turn"), {
       text,
       action,
-      visibleScene: visibleScene(),
+      ...boardContext(),
       revises: action === "answer" ? revises || undefined : undefined,
     });
     if (epoch.current !== version || draftVersion.current !== submitted || !["answer","investigate"].includes(action) || text !== draft.trim()) return;
@@ -440,7 +443,7 @@ function App() {
   }
   async function teach(text:string) {
     voice.current?.stopSpeech();
-    await request(path("turn"), {action:"answer", text, visibleScene:visibleScene()});
+    await request(path("turn"), {action:"answer", text, ...boardContext()});
   }
   React.useLayoutEffect(()=>{
     const box=composer.current;
@@ -505,7 +508,7 @@ function App() {
       (text) => {
         if (voice.current !== session || current.current?.id !== l.id) return;
         setCaption("");
-        void request("lessons/" + l.id + "/turn", { action: "answer", text, visibleScene:visibleScene() })
+        void request("lessons/" + l.id + "/turn", { action: "answer", text, ...boardContext() })
           .catch((error) => {
             if (voice.current !== session || current.current?.id !== l.id) return;
             setErr(error.message);
@@ -592,8 +595,6 @@ function App() {
     lastTeacher = active
       ? l.messages.filter((m) => m.role === "teacher" && !m.superseded).at(-1)
       : undefined,
-    flowMessage = active && narrow && l.board[0]?.flow && tab === "board" &&
-      (l.partial ?? lastTeacher)?.sceneId === l.board[0].id ? (l.partial ?? lastTeacher) : undefined,
     said =
       progress ||
       (lastTeacher ? excerpt(lastTeacher.text) : "") ||
@@ -646,6 +647,7 @@ function App() {
       </select>
     </div>
   );
+  const docked = active && !l.investigation && l.board.length>0 && (narrow ? tab==="board" : !minimised);
   const statusChip = (
     <small className="status">
       <i className="dot" />
@@ -993,19 +995,10 @@ function App() {
               {narrow && progressView}
               <div className="boardScroll">
                 {l.investigation?<InvestigationBoard key={lessonVersion} lesson={l} resume={()=>switchView("resume")}/>:<>
-                <div className="subject">
+                <details className="subject" open={!l.board.length}>
+                  <summary>{track?.title??repoName} · {l.context}</summary>
                   <h1>{track ? track.title : repoName}</h1>
-                  {flowMessage ? (
-                    <div className="mobileFlow">
-                      <TeacherReply concepts={l.concepts} messageId={flowMessage.id} text={flowMessage.text}
-                        cue={spokenCue?.messageId === flowMessage.id ? spokenCue.index : undefined} />
-                      <div className="paceTools">
-                        <button onClick={() => setTab("chat")}>Reply or adjust pace</button>
-                        {!checklist && <button className="advance" disabled={busy}
-                          onClick={() => act(() => teach("Continue"))}>Continue →</button>}
-                      </div>
-                    </div>
-                  ) : track && <p>{track.description}</p>}
+                  {track && !l.board.length && <p>{track.description}</p>}
                   <div className="meta">
                     <span>
                       {repoName} ·{" "}
@@ -1053,8 +1046,16 @@ function App() {
                       Research context
                     </button>
                   </div>
-                </div>
-                <Board key={lessonVersion} l={l} openScene={openScene} spokenCue={spokenCue}
+                </details>
+                <Board key={lessonVersion} l={l} openScene={openScene} seek={voiceStatus?seekSentence:undefined} onInterrupt={()=>voice.current?.stopSpeech()} spokenCue={spokenCue} caption={captioned && docked ? spokenCue?.text || caption || progress || undefined : undefined}
+                  teacher={docked && !narrow && <div className="lessonTeacher presence" data-state={teacherState}>
+                    <button onClick={()=>setMinimised(true)} title="Minimise the teacher"><Teacher state={teacherState} level={level}/></button>
+                    {statusChip}
+                  </div>}
+                  onWalk={(visibleScene,scenario)=>{
+                    voice.current?.stopSpeech();
+                    void act(()=>request(path("turn"),{action:"answer",text:"Walk me through this diagram.",visibleScene,scenario}));
+                  }}
                   onAsk={(scene, step, label, expand) => {
                     voice.current?.stopSpeech();
                     const text = expand
@@ -1064,7 +1065,7 @@ function App() {
                     if (!expand && narrow) setTab("chat");
                   }} /></>}
               </div>
-              {!narrow && (
+              {!narrow && !docked && (
                 <div
                   className={"presenter presence" + (minimised ? " min" : "")}
                   data-state={teacherState}
@@ -1103,7 +1104,7 @@ function App() {
               )}
             </section>
           </main>
-          {captioned && !presented && (
+          {captioned && !presented && !docked && (
             <div className="captions captionBar" aria-live="polite">
               {captionText}
             </div>

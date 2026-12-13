@@ -1,7 +1,9 @@
+import { layouts } from "./presentation";
 import { flowStop } from "./flow";
 import { z } from "zod";
 const ids = z.array(z.string());
 const common = {
+  layout: z.enum(layouts).optional(),
   flow: z.array(flowStop).min(2).optional(),
   parentId: z.string().optional(),
   id: z.string().min(1),
@@ -16,6 +18,7 @@ const common = {
         id: z.string(),
         label: z.string(),
         node: z.string().optional(),
+          group: z.string().optional(),
         evidence: ids.min(1),
         claimIds: ids,
         kind: z

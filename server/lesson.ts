@@ -1,3 +1,4 @@
+import { teachingMaterials } from "./materials";
 import { narration, walkthroughPrompt, walkthroughScene } from "./walkthrough";
 import { lessonProgress } from "../shared/progress";
 import { investigate, wantsInvestigation } from "./investigation";
@@ -253,9 +254,9 @@ export function addScene(l: Lesson, scene: BoardScene) {
     freshness,
   });
   if (!l.view?.pinned)
-    l.view = { scene: next.id, step: next.steps[0].id, pinned: false };
+    l.view = { ...(l.view?.materials && {materials:l.view.materials, ...(l.view.positions && {positions:l.view.positions})}), scene: next.id, step: next.steps[0].id, pinned: false };
   const history = [next, ...l.board.filter(s => s.id !== scene.id)];
-  l.board = history.filter((s, i) => i < 32 || s.type === "graph" || s.id === l.view?.scene);
+  l.board = history.filter((s, i) => i < 32 || s.type === "graph" || s.id === l.view?.scene || l.view?.materials?.includes("scene:"+s.id));
 }
 function goodSource(e: EvidenceRef, l: Lesson) {
   return (
@@ -437,14 +438,16 @@ export function validate(l: Lesson, out: Output, action: string, reuse?: BoardSc
       id: hash(c.text + c.evidence.join()).slice(0, 12),
       label: c.text,
       ...(c.node && { node: c.node }),
+      ...(c.group && {group:c.group}),
       kind: c.kind,
       evidence: c.evidence,
       claimIds: [hash(c.text).slice(0, 12)],
     }));
   const ids = [...new Set(steps.flatMap((s) => s.evidence))],
     base = {
-      id: hash(JSON.stringify([out.scene, out.title, steps, out.edges, out.scenarios, out.flow])).slice(0, 24),
+      id: hash(JSON.stringify([out.scene, out.title, steps, out.edges, out.scenarios, out.flow, out.layout])).slice(0, 24),
       title: out.title || "Execution path",
+      ...(out.layout && {layout:out.layout}),
       ...(out.flow?.length && {flow:out.flow}),
       evidence: ids,
       steps,
@@ -639,6 +642,7 @@ export function startTurn(
   revises?: string,
   focus?: DiagramFocus,
   visibleScene?: string,
+  scenario?: number,
 ) {
   if (secret(text)) throw Error("Remove the credential from this message.");
   if (focus) {
@@ -674,6 +678,7 @@ export function startTurn(
       action = l.pendingTurn.action;
       focus = l.pendingTurn.focus;
       visibleScene = l.pendingTurn.visibleScene;
+      scenario = l.pendingTurn.scenario;
       text = l.pendingTurn.text;
       l.state = l.pendingTurn.previousState;
     } else {
@@ -701,7 +706,8 @@ export function startTurn(
   }
 
   visibleScene ??= l.view?.scene ?? l.board[0]?.id;
-  l.pendingTurn = { action, text, visibleScene, previousState: l.state, ...(focus && {focus}) };
+  scenario ??= visibleScene === l.view?.scene ? l.view?.scenario : undefined;
+  l.pendingTurn = { action, text, visibleScene, scenario, previousState: l.state, ...(focus && {focus}) };
   publish(l, "started", turn, revises ? {remove:revises} : undefined);
   const valid = () => jobs.get(id)?.turn === turn && !controller.signal.aborted;
   const started = Date.now();
@@ -822,6 +828,13 @@ export function startTurn(
         const ref = available.find(e=>e.id===reviewing.source);
         if (ref) bundle=[ref,...bundle.filter(e=>e!==ref)].slice(0,32);
       }
+      const pinned = l.view?.materials ?? [];
+      const comparing = /\b(compare|contrast|side by side|versus|vs|disagree|show (?:me )?(?:the )?(?:sources?|evidence|tests?|code))\b/i.test(text);
+      if (comparing && pinned.length) {
+        const refs = available.filter(e=>pinned.includes("source:"+e.id) ||
+          l.board.some(s=>pinned.includes("scene:"+s.id) && s.evidence.includes(e.id)));
+        bundle = [...new Set([...refs,...bundle])].slice(0,32);
+      }
       if (walk) bundle = available.filter(e => walk.evidence.includes(e.id));
       const due = guided && !text && !lastPrompt && l.checks !== false && cards.find(c=>c.ready);
       const intro: Output | undefined = due ? {
@@ -880,7 +893,7 @@ export function startTurn(
           mergeBase: l.target.mergeBase,
         }),
         ...(diagram && {
-          diagram: "Build a graph answering the latest learner request. Give each evidenced entity a short node name, describe it in the claim, and label each evidenced relationship with a short verb phrase. For a database diagram include the new schema and tables, distinguish containment, audit triggers and actual foreign keys, and cite the defining migration or model. Leave unsupported relationships out. Use short plain text and no markup.",
+          diagram: "Build a graph answering the latest learner request. Choose layout pipeline for deployment, boundaries for architecture, sequence for service calls, decision for branching rules, schema for database entities, states for transitions, comparison for contrasting behaviors, timeline for ordered events. Set group on each claim to a short phase, owner or schema name grounded in evidence, or empty string. Reuse each node once. Give complete ordered scenarios for alternate paths, main route first. Keep shared steps true across every scenario. Give each distinct outcome its own terminal node. Prefer short labels and one sentence per claim. Explain the actual outcome in each terminal claim. Give each evidenced entity a short node name, describe it in the claim, and label each evidenced relationship with a short verb phrase. For a database diagram include the new schema and tables, distinguish containment, audit triggers and actual foreign keys, and cite the defining migration or model. Leave unsupported relationships out. Use short plain text and no markup.",
         }),
         priorModel: l.model,
         ...(l.target.mode === "Teach-back" && !privatePass && {
@@ -893,8 +906,15 @@ export function startTurn(
             .slice(-24)
             .map(a => a.feedback.slice(0, 400)),
         }),
+        ...(l.view?.materials?.length && {referenceMaterials:l.view.materials.flatMap(key=>{
+          const s=l.board.find(b=>"scene:"+b.id===key);
+          if (s) return [s.title];
+          const ref=bundle.find(e=>"source:"+e.id===key);
+          return ref ? [ref.path+" ("+ref.id+")"] : [];
+        })}),
+        ...((guided || diagram || walk) && {materialsRule:"Use showSource=null by default. When teaching a specific line, contrasting a guide with code, or demonstrating a test or change, use one exact evidence ID cited in the claim for showSource. It opens that excerpt alongside the diagram and moves the teacher pointer there. Quote a short unique inline code identifier to pinpoint its line. Never invent IDs."}),
         activeScene: walk ? {scene:walk.id} : l.view,
-        ...(walk && {walkthrough:walkthroughPrompt(walk)}),
+        ...(walk && {walkthrough:walkthroughPrompt(walk,scenario)}),
         ...(node && parent?.type === "graph" && {
           focusNode: node,
           connectedNodes: parent.edges.filter(e => e.from === node.id || e.to === node.id).map(e => ({
@@ -991,8 +1011,14 @@ export function startTurn(
             if (job.partial && !block.reply.startsWith(job.partial.text + "\n\n")) return;
             firstTextMs ??= Date.now() - started;
             job.sources = bundle.filter(e => ids.includes(e.id));
-            job.preview = block.board?.flow ? block.board : undefined;
-            job.partial = {...(walk ? narration(walk, draft) : {sceneId:job.preview?.id}),id: turn, role:"teacher", time: Date.now(), text: block.reply, evidence:ids};
+            // Stream validated nodes under a transient ID. Relationships arrive
+            // after the claims, so only the completed scene can be pinned.
+            const preview=block.board?.flow ? block.board :
+              diagram && block.board && draft.claims.every(c=>c.node)
+                ? {...block.board,type:"graph" as const,edges:[]} : undefined;
+            const parsed=preview && boardScene.safeParse({...preview,id:"draft-"+turn});
+            job.preview = parsed?.success ? parsed.data : undefined;
+            job.partial = {...teachingMaterials(draft,bundle,block.board,comparing),...(walk ? narration(walk, draft) : {sceneId:job.preview?.id}),id: turn, role:"teacher", time: Date.now(), text: block.reply, evidence:ids};
             publish(load(id), "partial", turn);
           }) : undefined;
           for await (const event of (adapter ?? runner(l.provider)).run(
@@ -1106,9 +1132,10 @@ export function startTurn(
           reply.extended = true;
         if (steering && typeof out.updatedDirections === "string")
           reply.updatedDirections = out.updatedDirections.trim();
-        if (walk) Object.assign(reply, narration(walk, out));
+        if (walk) Object.assign(reply, narration(walk, out), {scenario:scenario??0});
         else if (accepted.board)
           reply.sceneId = accepted.board.id;
+        Object.assign(reply,teachingMaterials(out,bundle,accepted.board,comparing));
         if (current.state === "prediction" && out.assessments.length)
           current.metrics.transfer = out.assessments.every(
             (a) => a.status === "supported",

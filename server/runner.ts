@@ -1,6 +1,7 @@
 import { demonstration, type Demonstration } from "./memory";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { layouts } from "../shared/presentation";
 import { flowStop } from "../shared/flow";
 import { z } from "zod";
 import { config, root, worker, type Provider } from "./config";
@@ -56,7 +57,9 @@ export const output = z
     next: z.enum(["listening", "prediction", "clarify", "open"]),
   })
   .strict();
+const visualClaim = claimSchema.extend({showSource:z.string().nullable()});
 export const guidedOutput = output.extend({
+  claims:z.array(visualClaim),
   flow: z.array(flowStop),
   assessments: output.shape.assessments.max(0),
 });
@@ -64,12 +67,13 @@ export const trackedOutput = guidedOutput.extend({
   coverage:z.array(z.object({topic:z.string(),claim:z.number().int()}))
 });
 const walkthroughOutput = output.extend({
-  claims: z.array(claimSchema.extend({stop: z.number().int().nonnegative()})),
+  claims: z.array(visualClaim.extend({stop: z.number().int().nonnegative()})),
   assessments: output.shape.assessments.max(0),
 });
 const diagramOutput = output.extend({
   scene: z.literal("graph"),
-  claims: z.array(claimSchema.extend({ node: z.string().min(1) })).min(1),
+  layout: z.enum(layouts),
+  claims: z.array(visualClaim.extend({ node: z.string().min(1), group:z.string() })).min(1),
   edges: z.array(z.object({
     from: z.number().int(), to: z.number().int(), label: z.string().min(1),
   }).strict()),
@@ -89,7 +93,8 @@ export type Output = Omit<z.infer<typeof output>, "claims" | "edges"> & {
   learnerIntent?: z.infer<typeof steeringFields.learnerIntent>;
   updatedDirections?: string | null;
   coachingMove?: z.infer<typeof coachingMove>;
-  claims: (z.infer<typeof claimSchema> & { node?: string; stop?: number })[];
+  layout?: typeof layouts[number];
+  claims: (z.infer<typeof claimSchema> & { node?: string; group?: string; showSource?: string|null; stop?: number })[];
   edges: { from: number; to: number; label?: string }[];
 };
 export const skill = readFileSync(

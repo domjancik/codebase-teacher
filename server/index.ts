@@ -6,6 +6,7 @@ import { catalog } from "./catalog";
 import { editRecap } from "./recap";
 import express from "express";
 import { pipeline } from "node:stream/promises";
+import { materialsFor,restorePositions,encodePositions } from "../shared/presentation";
 import { z } from "zod";
 import path from "node:path";
 import { config, provider, root, targetInput } from "./config";
@@ -170,6 +171,7 @@ router.post("/turn", (req, res) => {
   const v = z
     .object({
       revises: z.string().uuid().optional(),
+      scenario:z.number().int().min(-1).optional(),
       visibleScene: z.string().max(128).optional(),
       focus: z.object({scene:z.string(), step:z.string(), expand:z.boolean()}).optional(),
       text: z.string().trim().max(8000).default(""),
@@ -180,18 +182,24 @@ router.post("/turn", (req, res) => {
     .parse(req.body);
   if (v.action === "answer" && !v.text) throw Error("Enter a complete answer.");
   res.json({
-    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises, v.focus, v.visibleScene),
+    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises, v.focus, v.visibleScene, v.scenario),
   });
 });
 router.post("/view", (req, res) => {
   const view = z
-    .object({ scene: z.string(), step: z.string(), pinned: z.boolean() })
+    .object({ scene: z.string(), step: z.string(), pinned: z.boolean(), positions:z.string().optional(), materials:z.array(z.string()).optional(), scenario:z.number().int().min(-1).optional(), stop:z.number().int().nonnegative().optional() })
     .parse(req.body);
   const l = load(res.locals.id),
     scene = l.board.find((s) => s.id === view.scene);
   if(l.investigation?.open)throw Error("Resume the lesson first.");
   if (!scene?.steps.some((s) => s.id === view.step))
     throw Error("Unknown scene step.");
+  if (view.materials) view.materials = materialsFor(l,view.materials);
+  if(view.positions)view.positions=encodePositions(restorePositions(l.board,view.materials??[],view.positions),view.materials??[]);
+  if (view.scenario !== undefined && view.scenario !== -1 && !scene.scenarios?.[view.scenario]?.steps.includes(view.step))
+    throw Error("Unknown scenario step.");
+  if (view.stop !== undefined && scene.flow?.[view.stop]?.claim !== scene.steps.findIndex(s=>s.id===view.step))
+    throw Error("Unknown flow stop.");
   l.view = view;
   save(l);
   res.json({ ok: true });

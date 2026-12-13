@@ -24,14 +24,6 @@
   background: #62490d;
   box-shadow: inset 4px 0 #ffce60;
 }
-.boardBody .graphMap [data-teacher-pointer] {
-  outline: none;
-}
-.boardBody .graphMap [data-teacher-pointer] circle {
-  stroke: #b46d0b;
-  stroke-width: 5;
-}
-
 .boardBody {
   position: relative;
 }
