@@ -61,3 +61,49 @@ test("only standalone narration requests control playback", () => {
   assert.equal(narrationCommand("Wait, why does this step fail?"), undefined);
   assert.equal(narrationCommand("Repeat the deployment on dev"), undefined);
 });
+
+test("a failed sentence retries in place, respects cancellation and stays resumable", async t => {
+  const clips: Clip[] = [];
+  class Clip {
+    src = "";
+    playbackRate = 1;
+    onplaying?: () => void;
+    onerror?: () => void;
+    async play() { clips.push(this); this.onplaying?.(); }
+    pause() {}
+    removeAttribute() {}
+    load() {}
+  }
+  for (const [name,value] of Object.entries({
+    Audio: Clip, fetch: async () => Response.json({live:false}),
+  })) {
+    const original=Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{value,configurable:true});
+    t.after(()=>original ? Object.defineProperty(globalThis,name,original) : Reflect.deleteProperty(globalThis,name));
+  }
+  const updates: (Playback|null)[]=[];
+  const noop=()=>{};
+  const voice=new LessonVoice("lesson",noop,noop,noop,noop,noop,noop,p=>updates.push(p));
+  await voice.open(true);
+  t.after(()=>voice.close());
+  voice.setRate(1.25);
+  await voice.speak("a","First. Second.",1,true);
+  clips[0].onerror!();
+  voice.follow("a","First. Second. Third.",false);
+  await new Promise(r=>setTimeout(r,600));
+  assert.equal(clips.length,2);
+  assert.match(clips[1].src,/speech\/a\/1\?.*retry=1/);
+  assert.equal(clips[1].playbackRate,1.25);
+  clips[1].onerror!();
+  await new Promise(r=>setTimeout(r,1650));
+  clips[2].onerror!();
+  assert.equal(updates.at(-1)?.paused,true);
+  voice.resume();
+  assert.match(clips[3].src,/speech\/a\/1\?/);
+  clips[3].onerror!();
+  voice.stopSpeech();
+  await voice.speak("b","New answer.");
+  await new Promise(r=>setTimeout(r,600));
+  assert.equal(clips.length,5);
+  assert.equal(updates.at(-1)?.messageId,"b");
+});

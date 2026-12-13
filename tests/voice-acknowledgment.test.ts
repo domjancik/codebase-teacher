@@ -82,7 +82,7 @@ test("Decisions receives only the current exchange from a connected voice turn",
     process.env = env;
     rmSync(dir, {recursive:true,force:true});
   });
-  const {connectPlayback,closeVoice,voiceAcknowledgment} = await import("../server/voice");
+  const {connectPlayback,closeVoice,recoverPlayback,voiceAcknowledgment} = await import("../server/voice");
   const prompt = "What makes Kubernetes pick up that change?";
   const lesson = {
     id:"lesson", active:"turn",
@@ -102,7 +102,11 @@ test("Decisions receives only the current exchange from a connected voice turn",
     return Response.json({answers:[{type:"choice",choice}]});
   });
   const signal = new AbortController().signal;
+  assert.deepEqual(recoverPlayback("lesson","first"),{live:false});
   connectPlayback("lesson","session");
+  assert.deepEqual(recoverPlayback("lesson","first"),{replaced:true});
+  closeVoice("lesson","first");
+  assert.deepEqual(recoverPlayback("lesson","session"),{live:false});
   t.after(()=>closeVoice("lesson"));
   assert.equal(await voiceAcknowledgment(lesson,"turn","old",signal),undefined);
   assert.equal(await voiceAcknowledgment(lesson,"old","session",signal),undefined);

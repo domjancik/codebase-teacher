@@ -98,6 +98,8 @@ Connect the mic once during a lesson. Hands-free listening starts immediately. T
 
 With voice connected, including **Listen only**, the teacher can acknowledge a learner’s answer while it works. OpenAI Decisions selects a prerecorded phrase based on the last paragraph of the teacher’s prompt (up to 400 characters) and the learner’s latest spoken or typed message (up to 600 characters). The app sends these excerpts to OpenAI separately from narration. A local rule selects a phrase if the decision misses the 650 ms playback deadline. Quick replies skip the acknowledgment, and you can interrupt it. The teacher reserves judgments about correctness for the sourced response.
 
+A dropped microphone connection reconnects automatically using the existing track and mute setting. Narration stays available while it reconnects. If audio fails, the player retries the current sentence twice. If the retries fail or the browser requires a click, press **Resume narration** to retry at the same sentence. Disconnecting stops recovery.
+
 While connected, click a sentence to start there, use the narration controls to change speed, or say “pause”, “resume”, “repeat” or “slower”. Reconnecting in the same lesson can resume from the current sentence.
 
 For eligible Git-only replies, the default Codex CLI streams complete, source-checked claims as it writes the answer. The board and transcript commit when the full response passes validation. Private preparation, hints, skips, external evidence checks and runners using the final-result adapter wait for completion.

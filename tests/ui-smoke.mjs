@@ -75,6 +75,7 @@ await p.route("**/*", async (r) => {
   if (path.endsWith("/open"))
     return r.fulfill({ json: path.includes("/beta/") ? second : lesson });
 
+  if (path.endsWith("/voice/recover")) return r.fulfill({json:{live:false}});
   if (path.endsWith("/voice")) return r.fulfill({ json: { sdp: "answer" } });
   if (path.endsWith("/turn")) {
     events.push(r.request().postDataJSON());
@@ -224,6 +225,11 @@ try {
   assert.equal(await p.evaluate(() => track.enabled), false);
   await p.keyboard.up("Alt");
   await p.keyboard.up("Space");
+  // Losing the data channel must keep the muted track and current audio.
+  const reconnect = p.waitForRequest(r=>r.url().endsWith("/voice") && r.postDataJSON().recovering);
+  await p.evaluate(()=>{ window.oldTrack=track; window.oldAudio=nowAudio; channel.onclose(); });
+  await reconnect;
+  assert.ok(await p.evaluate(()=>track===oldTrack && !track.enabled && nowAudio===oldAudio));
   await p.getByLabel("Hands-free").check();
   // The opening question can finish before the reference model is ready.
   lesson.active = "preparation";

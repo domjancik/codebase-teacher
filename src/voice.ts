@@ -27,6 +27,10 @@ export class LessonVoice {
   private token = crypto.randomUUID();
   private pc?: RTCPeerConnection;
   private ready = false;
+  private reconnecting = false;
+  private reconnectTimer?: ReturnType<typeof setTimeout>;
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private recovery?: AbortController;
   private listenOnly = false;
   private stream?: MediaStream;
   private ctx?: AudioContext;
@@ -74,7 +78,6 @@ export class LessonVoice {
       this.state(this.idleState);
       return;
     }
-    const pc = this.pc = new RTCPeerConnection();
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
     });
@@ -82,37 +85,6 @@ export class LessonVoice {
       this.stream.getTracks().forEach((t) => t.stop());
       return;
     }
-    for (const t of this.stream.getTracks()) {
-      t.enabled = this.listening;
-      pc.addTrack(t, this.stream);
-    }
-    const channel = pc.createDataChannel("oai-events");
-    channel.onmessage = ({ data }) => {
-      try {
-        const e = JSON.parse(data);
-        if (this.closed) return;
-        if (e.type === "session.input_transcript.delta" && typeof e.delta === "string") {
-          const hadFloor = this.turn.hasFloor;
-          const text = this.turn.append(e, performance.now(), this.confirmInterruption);
-          if (text !== undefined && this.turn.hasFloor) {
-            if (!hadFloor) {
-              if (this.narration) this.pause();
-              else this.stopSpeech();
-            }
-            this.transcript(text);
-          }
-        }
-        if (e.type === "session.delegation.created" && e.delegation?.target === "client")
-          this.turn.delegation(e.offset_ms);
-        if (e.type === "error") this.state("Voice error · use text");
-      } catch {}
-    };
-    pc.onconnectionstatechange = () => {
-      if (!this.closed && pc.connectionState === "failed") {
-        this.state("Disconnected · use text");
-        this.close();
-      }
-    };
     this.ctx = new AudioContext();
     const analyser = this.ctx.createAnalyser();
     this.ctx.createMediaStreamSource(this.stream).connect(analyser);
@@ -129,32 +101,8 @@ export class LessonVoice {
         this.turn.activity(performance.now(), this.confirmInterruption);
       }
     };
-    await pc.setLocalDescription(await pc.createOffer());
-    if (pc.iceGatheringState !== "complete")
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          pc.removeEventListener("icegatheringstatechange", change);
-          clearTimeout(timer);
-          resolve();
-        };
-        const change = () => {
-          if (pc.iceGatheringState === "complete") done();
-        };
-        const timer = setTimeout(done, 2500);
-        pc.addEventListener("icegatheringstatechange", change);
-      });
-    const result = await request("lessons/" + this.id + "/voice", {
-      sdp: pc.localDescription!.sdp,
-      token: this.token,
-    });
-    if (this.closed) {
-      await request("lessons/" + this.id + "/voice/close", {
-        token: this.token,
-      });
-      return;
-    }
-    await pc.setRemoteDescription({ type: "answer", sdp: result.sdp });
-    if (this.closed) return;
+    await this.attach(false);
+    if(this.closed)return;
     this.ready = true;
     this.state(this.idleState);
     this.timer = setInterval(() => {
@@ -177,6 +125,121 @@ export class LessonVoice {
       this.interrupt();
       this.submit(text);
     }, 50);
+  }
+  private reconnect() {
+    if (this.closed || this.listenOnly || !this.ready || this.reconnecting) return;
+    clearTimeout(this.reconnectTimer);
+    this.reconnecting = true;
+    let attempts = 0;
+    const retry = async () => {
+      if (this.closed) return;
+      if (!this.speaking) this.state("Reconnecting microphone…");
+      try {
+        const status = await this.recoverPlayback();
+        if (this.closed) return;
+        if (status.replaced) {
+          this.close();
+          this.state("Voice active elsewhere");
+          return;
+        }
+        await this.attach(true);
+        if (this.closed) return;
+        this.reconnecting = false;
+        if (!this.speaking) this.state(this.idleState);
+      } catch {
+        if (this.closed) return;
+        if (++attempts < 3) {
+          this.reconnectTimer = setTimeout(retry, 1000 * attempts);
+        } else {
+          this.reconnecting = false;
+          const failed=this.pc;
+          this.pc=undefined;
+          failed?.close();
+          this.state("Microphone offline · retrying");
+          this.reconnectTimer = setTimeout(()=>this.reconnect(), 30000);
+        }
+      }
+    };
+    this.reconnectTimer = setTimeout(retry, 600);
+  }
+  private async recoverPlayback(signal?:AbortSignal) {
+    const response=await fetch("/api/lessons/"+this.id+"/voice/recover",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:this.token}),
+      signal:AbortSignal.any([AbortSignal.timeout(4000),...(signal?[signal]:[])])
+    });
+    if(!response.ok) throw Error("Could not check voice session.");
+    return await response.json() as {live?:boolean;replaced?:boolean};
+  }
+  private async attach(recovering:boolean){
+    const old=this.pc;
+    const pc=this.pc=new RTCPeerConnection();
+    old?.close();
+    this.turn=new VoiceTurn();
+    for (const t of this.stream!.getTracks()) {
+      t.enabled = this.listening;
+      pc.addTrack(t, this.stream!);
+    }
+    const channel = pc.createDataChannel("oai-events");
+    channel.onmessage = ({ data }) => {
+      try {
+        const e = JSON.parse(data);
+        if (this.closed || this.pc !== pc) return;
+        if (e.type === "session.closed") this.reconnect();
+        if (e.type === "session.input_transcript.delta" && typeof e.delta === "string") {
+          const hadFloor = this.turn.hasFloor;
+          const text = this.turn.append(e, performance.now(), this.confirmInterruption);
+          if (text !== undefined && this.turn.hasFloor) {
+            if (!hadFloor) {
+              if (this.narration) this.pause();
+              else this.stopSpeech();
+            }
+            this.transcript(text);
+          }
+        }
+        if (e.type === "session.delegation.created" && e.delegation?.target === "client")
+          this.turn.delegation(e.offset_ms);
+        if (e.type === "error") this.state("Voice error · use text");
+      } catch {}
+    };
+    const dropped = () => {
+      if (this.pc === pc) this.reconnect();
+    };
+    channel.onclose = dropped;
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed") dropped();
+      if (pc.connectionState === "disconnected")
+        setTimeout(()=>{ if(pc.connectionState==="disconnected") dropped(); },3500);
+    };
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState !== "complete")
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          pc.removeEventListener("icegatheringstatechange", change);
+          clearTimeout(timer);
+          resolve();
+        };
+        const change = () => {
+          if (pc.iceGatheringState === "complete") done();
+        };
+        const timer = setTimeout(done, 2500);
+        pc.addEventListener("icegatheringstatechange", change);
+      });
+    if(this.closed)return;
+    const result = await request("lessons/" + this.id + "/voice", {
+      recovering,
+      sdp: pc.localDescription!.sdp,
+      token: this.token,
+    });
+    if (this.closed) {
+      await request("lessons/" + this.id + "/voice/close", {
+        token: this.token,
+      });
+      return;
+    }
+    await pc.setRemoteDescription({ type: "answer", sdp: result.sdp });
+    if (!this.closed && (channel.readyState==="closed" || pc.connectionState==="failed"))
+      throw Error("Microphone connection failed.");
   }
   setHandsFree(on: boolean) {
     this.handsFree = on;
@@ -207,7 +270,9 @@ export class LessonVoice {
     }).then(async response => {
       if (!response.ok) return;
       const result = await response.json();
-      if (!decision.signal.aborted && isAcknowledgment(result.choice)) choice = result.choice;
+      if (decision.signal.aborted) return;
+      if (result.live === false) this.reconnect();
+      if (isAcknowledgment(result.choice)) choice = result.choice;
     }).catch(() => { /* The timer uses the local choice. */ });
     this.acknowledgmentTimer = setTimeout(() => {
       decision.abort();
@@ -219,6 +284,9 @@ export class LessonVoice {
     }, 650);
   }
   private releaseAudio() {
+    clearTimeout(this.retryTimer);
+    this.recovery?.abort();
+    this.recovery=undefined;
     this.decision?.abort();
     this.decision = undefined;
     clearTimeout(this.acknowledgmentTimer);
@@ -233,7 +301,7 @@ export class LessonVoice {
     }
     this.audio = this.nextAudio = undefined;
     this.highlight(null);
-    if (this.speaking) this.state(this.idleState);
+    if (this.speaking || this.narration) this.state(this.idleState);
     this.speaking = false;
   }
   stopSpeech() {
@@ -351,14 +419,15 @@ export class LessonVoice {
       this.notify();
     }
   }
-  private async startAudio(audio: HTMLAudioElement) {
+  private async startAudio(audio: HTMLAudioElement, blocked?:()=>void) {
     audio.playbackRate = this.rate;
     try { await audio.play(); } catch (error) {
-      if (this.audio === audio && !this.narration?.paused && (error as Error)?.name !== "AbortError")
-        audio.onerror?.call(audio, new Event("error"));
+      if(this.audio !== audio || this.narration?.paused)return;
+      if(blocked && (error as Error)?.name==="NotAllowedError") blocked();
+      else audio.onerror?.call(audio, new Event("error"));
     }
   }
-  private play(audio: HTMLAudioElement, cue: SpokenCue) {
+  private play(audio: HTMLAudioElement, cue: SpokenCue, attempt=0) {
     const generation = this.generation;
     const current = () => generation === this.generation && this.audio === audio;
     this.audio = audio;
@@ -399,16 +468,48 @@ export class LessonVoice {
         } else this.finish();
       }
     };
-    audio.onerror = () => {
+    const failed = (blocked=false) => {
       if (!current()) return;
-      this.stopSpeech();
-      if (cue.messageId !== null) this.state("Speech unavailable · use text");
+      const n=this.narration;
+      if (!n || cue.messageId===null) {
+        this.stopSpeech();
+        this.state(this.idleState);
+        return;
+      }
+      const paused=n.paused;
+      this.releaseAudio();
+      if(paused || attempt>=2 || blocked) {
+        n.paused=true;
+        this.notify();
+        this.state("Audio paused · press play to retry");
+        return;
+      }
+      const recovery=this.recovery=new AbortController();
+      this.state("Retrying audio…");
+      const valid=()=>!this.closed && !recovery.signal.aborted && this.narration===n && !n.paused;
+      this.retryTimer=setTimeout(async()=>{
+        if(!valid())return;
+        const status=await this.recoverPlayback(recovery.signal).catch(()=>undefined);
+        if(!valid())return;
+        if(status?.replaced){
+          this.close();
+          this.state("Voice active elsewhere");
+          return;
+        }
+        if(status?.live===false)this.reconnect();
+        const fresh=this.prepare(n.messageId,n.index);
+        fresh.src+="&retry="+(attempt+1);
+        void this.play(fresh,cue,attempt+1);
+      },attempt===0?350:1400);
     };
-    return this.startAudio(audio);
+    audio.onerror=()=>failed();
+    return this.startAudio(audio,()=>failed(true));
   }
   close() {
+    if (this.closed) return;
     this.closed = true;
     clearInterval(this.timer);
+    clearTimeout(this.reconnectTimer);
     this.stopSpeech();
     this.stream?.getTracks().forEach((t) => t.stop());
     if (this.ctx) void this.ctx.close();
