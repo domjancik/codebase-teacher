@@ -66,6 +66,14 @@ Choose a diagram node to **Focus connections**, **Explain this node** or **Expan
 
 **Lesson recap** lets you edit the agreed model and its open decisions before exporting a private JSON LessonCard. After your first save, new findings appear as suggestions. Add them to the draft or dismiss them, then save. Saved versions retain their source anchors. The export includes source anchors and checks for understanding. Raw learner responses and audio are excluded. Lessons using organizational sources stay local because the app cannot verify another viewer’s source permissions.
 
+## Investigate a lesson claim
+
+
+
+
+
+Expand a citation to inspect the excerpt or open its pinned lines. The report separates documented behavior, implementation, test assertions, inferences and open questions. Proposals include a way to verify each change. Investigation reads Git objects only. It does not edit checkouts, run proposed checks, inspect live environments or open PRs.
+
 ## Connect Unblocked
 
 Use the named MCP connection already configured for a CLI. Set `unblocked.serverName` to its exact name. Set `unblocked.via` to `active` to follow the teaching CLI, or pin it to `codex` or `claude` independently. CLI login and MCP authentication remain in those tools.

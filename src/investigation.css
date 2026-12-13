@@ -1,0 +1,59 @@
+.inquiry {
+  overflow-wrap: anywhere;
+  padding-bottom: 32px;
+}
+.inquiry .actions {
+  justify-content: space-between;
+  margin: 0 0 16px;
+}
+.inquiry .meta code,
+.inquiry article strong {
+  color: var(--green);
+  background: var(--tint);
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+.inquiry h2 {
+  font-size: var(--fs-scene);
+  margin-top: 24px;
+}
+.inquiry article {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  margin-top: 12px;
+}
+.inquiry article strong {
+  text-transform: uppercase;
+  font: 600 var(--fs-meta) var(--mono);
+}
+.inquiry article p {
+  font-size: var(--fs-read);
+  margin: 9px 0;
+}
+.inquiry article p:first-child,
+.inquiry .gaps h2 {
+  margin-top: 0;
+}
+.inquiry .gaps {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.inquiry summary {
+  cursor: pointer;
+  color: var(--green);
+  font: var(--fs-meta) / 1.65 var(--mono);
+}
+.inquiry pre {
+  background: var(--code);
+  color: var(--code-ink);
+  white-space: pre-wrap;
+  padding: 12px;
+  border-radius: 8px;
+  font: var(--fs-meta) / 1.55 var(--mono);
+}
+.inquiry select {
+  margin-top: 16px;
+  max-width: 100%;
+}

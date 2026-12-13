@@ -1,0 +1,113 @@
+import { useState } from "react";
+import type { Lesson, InvestigationReport } from "../shared/types";
+import "./investigation.css";
+
+function Sources({
+  report,
+  ids,
+}: {
+  report: InvestigationReport;
+  ids: string[];
+}) {
+  return (
+    <>
+      {report.sources
+        .filter((s) => ids.includes(s.id))
+        .map((s) => (
+          <details key={s.id}>
+            <summary>
+              {s.repository.split("/").at(-1)} · {s.path} · L{s.start}–{s.end}
+            </summary>
+            {s.url && (
+              <a href={s.url} target="_blank" rel="noreferrer">
+                Open source at {s.revision?.slice(0, 8)}
+              </a>
+            )}
+            <pre>{s.text}</pre>
+          </details>
+        ))}
+    </>
+  );
+}
+export function InvestigationBoard({
+  lesson,
+  resume,
+}: {
+  lesson: Lesson;
+  resume: () => void;
+}) {
+  const { pins, reports } = lesson.investigation!;
+  const [selected, select] = useState("");
+  const report = reports.find((r) => r.id === selected) ?? reports.at(-1);
+  return (
+    <section className="subject inquiry">
+      <div className="actions">
+        <strong>Investigate · Read-only</strong>
+        <button onClick={resume}>Resume lesson</button>
+      </div>
+      <h1>{report?.title ?? "Check the implementation"}</h1>
+      <div className="meta">
+        {pins.map((p) => (
+          <code key={p.repo} title={p.head}>
+            {p.repo.split("/").at(-1)} · {p.head.slice(0, 8)}
+          </code>
+        ))}
+      </div>
+      {lesson.active && (
+        <p role="status">
+          {lesson.phase === "composing"
+            ? "Comparing the evidence…"
+            : "Finding relevant files at pinned revisions…"}
+        </p>
+      )}
+      {lesson.state === "error" && (
+        <p>
+          Verification failed. Retry in the conversation or resume the lesson.
+        </p>
+      )}
+      {reports.length > 1 && (
+        <select
+          aria-label="Investigation report"
+          value={report?.id}
+          onChange={(e) => select(e.target.value)}
+        >
+          {reports.map((r, i) => (
+            <option key={r.id} value={r.id}>
+              {i + 1}. {r.title}
+            </option>
+          ))}
+        </select>
+      )}
+      {report && (
+        <>
+          {report.findings.length > 0 && <h2>Findings</h2>}
+          {report.findings.map((f, i) => (
+            <article key={i}>
+              <strong>{f.kind}</strong>
+              <p>{f.text}</p>
+              <Sources report={report} ids={f.evidence} />
+            </article>
+          ))}
+          {report.unknowns.length > 0 && (
+            <article className="gaps">
+              <h2>Still open</h2>
+              {report.unknowns.map((u, i) => (
+                <p key={i}>{u}</p>
+              ))}
+            </article>
+          )}
+          {report.proposals.length > 0 && <h2>Proposed improvements</h2>}
+          {report.proposals.map((p, i) => (
+            <article key={i}>
+              <p>{p.change}</p>
+              <p>
+                <b>How to verify</b> · {p.check}
+              </p>
+              <Sources report={report} ids={p.evidence} />
+            </article>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}

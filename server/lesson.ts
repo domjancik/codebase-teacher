@@ -1,3 +1,4 @@
+import { investigate, wantsInvestigation } from "./investigation";
 import { memory, memoryScope, reviewRanges, learningContext, recordAttempt } from "./memory";
 import { architectureIntro, pacedReply, pacing } from "./pacing";
 import { foundations } from "./foundations";
@@ -497,6 +498,134 @@ export function switchProvider(id: string, p: Provider) {
   publish(l, "provider");
   return l;
 }
+export function resumeLesson(id: string) {
+  if (!load(id).investigation?.open) throw Error("No open investigation.");
+  cancel(id);
+  const l = load(id),
+    thread = l.investigation!;
+  l.state = thread.checkpoint!.state;
+  l.pendingTurn = thread.checkpoint!.pendingTurn;
+  delete thread.checkpoint;
+  thread.open = false;
+  publish(l, "resumed");
+  return l;
+}
+
+export async function reopenInvestigation(id: string) {
+  const snapshot = load(id);
+  const thread = snapshot.investigation;
+  if (!thread?.reports.length || thread.open || snapshot.active)
+    throw Error("No saved report available right now.");
+  await Promise.all(thread.pins.map((t) => verifyAccess(t)));
+  const l = load(id);
+  if (l.seq !== snapshot.seq)
+    throw Error("Lesson changed. Open the report again.");
+  thread.checkpoint = { state: l.state, pendingTurn: l.pendingTurn };
+  thread.open = true;
+  l.investigation = thread;
+  delete l.pendingTurn;
+  l.state = "listening";
+  publish(l, "reopened");
+  return l;
+}
+
+function startInvestigation(id: string, text: string, retry: boolean) {
+  const before = load(id);
+  if (retry && before.pendingTurn?.action !== "investigate")
+    throw Error("No investigation to retry.");
+  cancel(id);
+  const l = load(id),
+    turn = randomUUID(),
+    controller = new AbortController();
+  const thread = (l.investigation ??= {
+    open: false,
+    pins: [l.target],
+    missing: [],
+    messages: [],
+    reports: [],
+  });
+  if (!thread.open) {
+    thread.checkpoint = { state: l.state, pendingTurn: l.pendingTurn };
+    thread.open = true;
+  }
+  if (retry) {
+    text = l.pendingTurn!.text;
+    if (thread.messages.at(-1)?.failure) thread.messages.pop();
+  } else {
+    text =
+      text.trim() ||
+      "Verify the latest lesson explanation against the implementation and propose improvements.";
+    thread.messages.push({
+      id: randomUUID(),
+      time: Date.now(),
+      role: "learner",
+      text,
+      evidence: [],
+    });
+  }
+  const job: LessonJob = { turn, controller, phase: "retrieving" };
+  jobs.set(id, job);
+  l.pendingTurn = { action: "investigate", text, previousState: l.state };
+  l.active = turn;
+  l.state = "thinking";
+  publish(l, "started");
+  const valid = () => jobs.get(id) === job;
+  void (async () => {
+    try {
+      const report = await investigate(l, turn, controller.signal, () => {
+        if (!valid()) return;
+        const current = load(id);
+        current.investigation = thread;
+        job.phase = "composing";
+        publish(current, "phase");
+      });
+      if (!valid()) return;
+      const current = load(id),
+        proposal = report.proposals[0];
+      const summary = [
+        report.findings[0]?.text,
+        report.unknowns[0] ?? report.findings[1]?.text,
+        proposal && "**Proposed improvement**\n\n" + proposal.change,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      current.investigation!.messages.push({
+        id: turn,
+        time: Date.now(),
+        role: "teacher",
+        text: summary,
+        evidence: report.sources.map((s) => s.id),
+      });
+      current.investigation!.reports.push(report);
+      current.active = null;
+      delete current.pendingTurn;
+      current.state = "listening";
+      publish(current, "completed", turn);
+    } catch (e) {
+      if (!valid()) return;
+      const current = load(id);
+      current.active = null;
+      current.state = "error";
+      current.investigation!.messages.push({
+        id: turn,
+        time: Date.now(),
+        role: "teacher",
+        failure: true,
+        text:
+          e instanceof Error &&
+          e.message.startsWith("The investigation returned")
+            ? e.message
+            : "Could not verify this investigation. Check the local checkouts and runner, then retry.",
+        evidence: [],
+      });
+      publish(current, "failed", turn);
+    } finally {
+      if (valid()) jobs.delete(id);
+    }
+  })();
+  return turn;
+}
+
 export type Action = LessonAction | "retry";
 export function startTurn(
   id: string,
@@ -513,6 +642,14 @@ export function startTurn(
         !scene.steps.some(step => step.id === focus?.step)) throw Error("Choose an existing diagram node.");
   }
   if (requestedAction === "retry" && (revises || text)) throw Error("Retry uses the original request.");
+  const investigating=load(id).investigation?.open;
+  if(investigating && requestedAction==="answer" && /^(?:please )?(?:resume(?: (?:the |my )?lesson)?|(?:go |get )?back to (?:the |my )?lesson|return to (?:the |my )?lesson|exit investigation)[.!?]*$/i.test(text.trim())){
+    resumeLesson(id);
+    return randomUUID();
+  }
+  if(!revises && (requestedAction==="investigate" || (requestedAction==="answer" && (investigating||wantsInvestigation(text))) || (investigating && requestedAction==="retry")))
+    return startInvestigation(id,text,requestedAction==="retry");
+  if(investigating)throw Error("Resume the lesson first.");
   if (revises) {
     const old = load(id)
       .messages.filter((m) => m.role === "learner" && !m.superseded)
@@ -1004,6 +1141,9 @@ export function publicState(l: Lesson) {
   const job = jobs.get(l.id);
   return {
     ...state,
+    reportCount:l.investigation?.reports.length??0,
+    investigation:l.investigation?.open?{...l.investigation,checkpoint:undefined,messages:[]}:undefined,
+    messages:l.investigation?.open?[...l.messages,...l.investigation.messages]:l.messages,
     ...(activeReply(l) && job?.preview && {board:[job.preview,...l.board]}),
     partial: activeReply(l),
     phase: job && l.active === job.turn ? job.phase : null,
@@ -1024,6 +1164,7 @@ export function publicState(l: Lesson) {
 export async function authorize(l: Lesson, force = false, signal = new AbortController().signal) {
   signal.throwIfAborted();
   await verifyAccess(l.target, signal);
+  if(l.investigation?.open)await Promise.all(l.investigation.pins.slice(1).map(t=>verifyAccess(t,signal)));
   const pending = l.evidence.filter(e => e.kind === "context" &&
     (force || e.freshness !== "current" ||
       !(Date.now() - Date.parse(e.retrieved) < config.unblocked.ttlMinutes * 60000)));

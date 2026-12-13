@@ -184,7 +184,7 @@ export async function pin(
   };
 }
 const allowed =
-  /\.(?:tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|swift|rb|php|cs|c|cpp|h|sql|sh|md|toml|ya?ml|css|html|vue|svelte)$/i;
+  /\.(?:tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|swift|rb|php|cs|c|cpp|h|sql|sh|md|toml|ya?ml|css|html|vue|svelte)$|(?:^|\/)(?:package\.json|\.husky\/commit-msg)$/i;
 const excluded =
   /(?:^|\/)(?:\.env|credentials|secrets?|\.git|vendor|node_modules|dist|build)(?:[./_-]|$)|\.min\.|lock\.(?:ya?ml|json)/i;
 export const secret = (s: string) =>
@@ -616,4 +616,166 @@ export async function verifyAccess(t: LessonTarget, signal?: AbortSignal) {
     commit(t.checkout, t.head, signal),
     t.mergeBase ? commit(t.checkout, t.mergeBase, signal) : undefined,
   ]);
+}
+
+// Rank tracked files, then select short windows around relevant lines. The
+// index and blob reader apply the same size, symlink and credential exclusions
+// as lessons. No input from the conversation is used as a Git ref or path.
+export async function investigateGit(
+  target: LessonTarget,
+  query: string,
+  signal: AbortSignal,
+) {
+  const { checkout, head, repo } = target;
+  const { files } = await pinnedIndex(checkout, head, null, [], signal);
+  const terms = [
+    ...new Set(query.toLowerCase().match(/[a-z][a-z0-9_-]{3,}/g) ?? []),
+  ]
+    .filter(
+      (t) =>
+        ![
+          "what",
+          "that",
+          "this",
+          "from",
+          "with",
+          "could",
+          "would",
+          "have",
+          "does",
+          "guide",
+          "guides",
+          "actual",
+          "check",
+          "into",
+          "about",
+          "beyond",
+          "look",
+          "investigate",
+          "which",
+          "when",
+          "where",
+          "there",
+          "these",
+          "think",
+          "code",
+          "should",
+          "files",
+          "service",
+          "workflow",
+          "workflows",
+        ].includes(t),
+    )
+    .slice(-45);
+  const release =
+    /release|version|bump|commit|deploy|image.tag|build|lint|scope/i.test(
+      query,
+    );
+  const paths = [
+    ".github/actions/release-demo/action.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/build.yml",
+    ".github/workflows/deploy.yml",
+    ".github/workflows/deploy.yaml",
+    ".github/workflows/pr-checks.yml",
+    ".github/workflows/checks.yml",
+    "package.json",
+  ];
+  const score = (line: string) =>
+    terms.reduce(
+      (n, t) => n + (line.includes(t) ? Math.min(12, t.length) : 0),
+      0,
+    );
+  const ranked = files
+    .flatMap((entry) => {
+      const name = entry.file.toLowerCase();
+      if (/\.(?:md|mdx|rst|adoc)$|(?:^|\/)package-lock.json$/.test(name))
+        return [];
+      const rank =
+        score(name) +
+        (query.includes(entry.file) ? 200 : 0) +
+        (name.endsWith("/index.ts") || /^(?:main|index|app|server)\./.test(name)
+          ? 1
+          : 0) +
+        (release && paths.includes(name) ? 100 - paths.indexOf(name) : 0) +
+        (release &&
+        /commit-msg|commitlint|semantic-pr|pr-title|lint-commit|conventional-commit/.test(
+          name,
+        )
+          ? 80
+          : 0) +
+        (release &&
+        /services\/[^/]+\/values\.ya?ml$/.test(name) &&
+        terms.includes(name.split("/").at(-2)!)
+          ? 70
+          : 0) +
+        (/\.github\/workflows/.test(name) && /workflows?/i.test(query) ? 4 : 0);
+      return rank ? [{ ...entry, rank }] : [];
+    })
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, 28);
+  const contents = await readBlobs(checkout, ranked, signal);
+  const windows = [];
+  for (const { file, blob, rank } of ranked) {
+    const lines = contents.get(blob)?.split("\n");
+    if (!lines) continue;
+    const candidates = lines
+      .map((line, index) => {
+        const match =
+          release &&
+          /demoScope:|DEMO_BUMP.*none|DEMO_SERVICES=|uses: .*release-demo|uses: .*demo-cd.*deploy|commitlint|semantic-pull-request|image\.tag|^image:|DEMO_SCOPES:/.test(
+            line,
+          );
+        return { index, weight: (match ? 60 : 0) + score(line.toLowerCase()) };
+      })
+      .sort((a, b) => b.weight - a.weight);
+    const offsets: number[] = [];
+    for (const { index, weight } of candidates) {
+      const offset = Math.max(0, index - 12);
+      if (offsets.some((n) => Math.abs(n - offset) < 34)) continue;
+      if (offsets.length && (!weight || offsets.length >= 3)) break;
+      offsets.push(offset);
+      const text = lines
+        .slice(offset, offset + 40)
+        .join("\n")
+        .slice(0, 3200);
+      if (!text.trim()) continue;
+      const start = offset + 1,
+        end = offset + text.split("\n").length;
+      const ref: EvidenceRef & { repository: string } = {
+        id: hash(JSON.stringify([repo, head, file, start, end, blob])).slice(
+          0,
+          20,
+        ),
+        repository: repo,
+        scope: checkout,
+        revision: head,
+        anchorRevision: head,
+        digest: blob,
+        path: file,
+        kind: gitSourceKind(file),
+        start,
+        end,
+        text,
+        freshness: "current",
+        retrieved: new Date().toISOString(),
+        url: target.url
+          ? target.url +
+            "/blob/" +
+            head +
+            "/" +
+            file.split("/").map(encodeURIComponent).join("/") +
+            "#L" +
+            start +
+            "-L" +
+            end
+          : null,
+      };
+      windows.push({ ref, rank: rank + weight - (offsets.length - 1) * 18 });
+    }
+  }
+  return windows
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, 14)
+    .map((w) => w.ref);
 }

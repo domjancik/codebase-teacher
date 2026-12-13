@@ -1,3 +1,4 @@
+import { InvestigationBoard } from "./Investigation";
 import { definition } from "./glossary";
 import { evidenceBasis } from "../shared/evidence";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -219,6 +220,7 @@ function App() {
       received: (next, event) => {
         const previous = current.current;
         if (!reconcile(next, version)) return;
+        if(next.investigation && !previous?.investigation)setRevises("");
         const latest = next.messages.at(-1);
         if (latest?.reviewId && latest.id !== previous?.messages.at(-1)?.id) setTab("chat");
         const session = voice.current;
@@ -228,7 +230,7 @@ function App() {
         const completed = event.type === "completed" && message?.id === event.turnId;
         const recovered = previous?.active === message?.id ||
           (previous && next.seq > previous.seq && previous.messages.at(-1)?.id !== message?.id);
-        const ready = !next.active && next.state !== "error" && (completed || recovered);
+        const ready = event.type !== "reopened" && !(previous?.investigation && !next.investigation) && !next.active && next.state !== "error" && (completed || recovered);
         session.cancelPartialUnless(partial?.id ?? (ready ? message?.id : undefined));
         const starting = !partial && (previous?.active !== next.active ||
           (event.type === "started" && event.turnId === next.active));
@@ -339,6 +341,12 @@ function App() {
       if (version === epoch.current) setErr((e as Error).message);
     }
   }
+  function switchView(destination:"reports"|"resume"){
+    if(destination==="reports")setTab("board");
+    const version=epoch.current;
+    voice.current?.stopSpeech();
+    void act(async()=>{ reconcile(await request<Lesson>(path(destination),{}),version); });
+  }
   async function command(action: string, text = "") {
     if (!l) return;
     const version = epoch.current, submitted = draftVersion.current;
@@ -348,7 +356,7 @@ function App() {
       action,
       revises: action === "answer" ? revises || undefined : undefined,
     });
-    if (epoch.current !== version || draftVersion.current !== submitted || action !== "answer" || text !== draft.trim()) return;
+    if (epoch.current !== version || draftVersion.current !== submitted || !["answer","investigate"].includes(action) || text !== draft.trim()) return;
     setRevises("");
     setDraft("");
     setCaption("");
@@ -718,11 +726,12 @@ function App() {
                           {m.evidence.length === 1 ? "" : "s"}
                         </summary>
                         {m.evidence.map((id) => {
-                          const e = l.evidence.find((x) => x.id === id);
+                          const source=l.investigation?.reports.find(r=>r.id===m.id)?.sources.find(s=>s.id===id);
+                          const e = source ?? l.evidence.find((x) => x.id === id);
                           return (
                             e && (
                               <div key={id}>
-                                <small>{evidenceBasis(e)} · </small>
+                                <small>{evidenceBasis(e)} · {source && source.repository.split("/").at(-1)+" · "}</small>
                                 {e.url ? (
                                   <a
                                     target="_blank"
@@ -742,7 +751,7 @@ function App() {
                         })}
                       </details>
                     )}
-                    {!m.superseded &&
+                    {!l.investigation && !m.superseded &&
                       m.id ===
                         l.messages
                           .filter((x) => x.role === "learner" && !x.superseded)
@@ -764,7 +773,10 @@ function App() {
                 <div ref={end} />
               </div>
               <div className="composeArea">
+                {l.investigation ? <div className="paceTools"><strong>Investigating</strong>{narrow&&<button onClick={()=>setTab("board")}>View report</button>}<button className="advance" onClick={()=>switchView("resume")}>Resume lesson</button></div> : <>
                 <div className="paceTools">
+                  <button disabled={busy||!!revises} title="Check the current topic or your draft against pinned code" onClick={()=>act(()=>command("investigate",draft.trim()))}>Investigate</button>
+                  {!!l.reportCount&&<button disabled={busy||!!revises} onClick={()=>switchView("reports")}>Reports ({l.reportCount})</button>}
                   <label>Lesson pace
                     <select title="Applies to future replies" value={l.pace ?? ""} onChange={e =>
                       act(()=>setPacing({pace:e.target.value as Lesson["pace"]}))}>
@@ -798,6 +810,7 @@ function App() {
                     ))}
                   </div>
                 )}
+                </>}
                 {!l.active && (l.state === "error" || l.state === "interrupted" ||
                   l.messages.at(-1)?.role === "learner") && (
                   <button className="outline" onClick={() => act(() => command("retry"))}>
@@ -808,7 +821,7 @@ function App() {
                   <textarea
                     ref={composer}
                     aria-label="Message to teacher"
-                    placeholder="Ask your teacher…"
+                    placeholder={l.investigation?"Ask about the evidence…":"Ask your teacher…"}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => {
@@ -923,6 +936,7 @@ function App() {
             />
             <section className={"board" + (presented ? " presented" : "")}>
               <div className="boardScroll">
+                {l.investigation?<InvestigationBoard key={l.id+l.investigation.reports.length} lesson={l} resume={()=>switchView("resume")}/>:<>
                 <div className="subject">
                   <h1>{track ? track.title : repoName}</h1>
                   {flowMessage ? (
@@ -992,7 +1006,7 @@ function App() {
                       : "Explain " + label + " in the current flow.";
                     void act(() => request(path("turn"), {action:"explain", text, focus:{scene, step, expand}}));
                     if (!expand && narrow) setTab("chat");
-                  }} />
+                  }} /></>}
               </div>
               {!narrow && (
                 <div
@@ -1180,7 +1194,7 @@ function App() {
                     <p>{c.due<=Date.now() ? "Review due" : "Next review"} · {new Date(c.due).toLocaleString()}</p>
                     <small>{c.path}</small>
                     <div className="actions">
-                      <button disabled={busy || l.state==="error"} onClick={()=>act(async()=>{
+                      <button disabled={busy || !!l.investigation || l.state==="error"} onClick={()=>act(async()=>{
                         const version=epoch.current;
                         voice.current?.stopSpeech();
                         await request(path("practice"),{action:"review",id:c.id});

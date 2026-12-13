@@ -132,9 +132,11 @@ export type LessonCard = RecapContent & {
   shareStatus: "private";
 };
 export type DiagramFocus = { scene: string; step: string; expand: boolean };
-export type LessonAction = "answer" | "explain" | "hint" | "skip" | "research" | "prepare";
+export type LessonAction = "investigate" | "answer" | "explain" | "hint" | "skip" | "research" | "prepare";
 export type Concept = { messageId: string; cue: number; start: number; term: string; context: string };
 export type Lesson = {
+  investigation?: Investigation;
+  reportCount?: number;
   concepts?: Concept[];
   pace?: import("./flow").Pace;
   checks?: boolean;
@@ -170,4 +172,26 @@ export type Lesson = {
     transfer: "supported" | "open" | null;
   };
   created: number;
+};
+
+export type Finding = {
+  kind: "documented" | "implemented" | "tested" | "inferred";
+  text: string;
+  evidence: string[];
+};
+export type InvestigationReport = {
+  id: string;
+  title: string;
+  findings: Finding[];
+  unknowns: string[];
+  proposals: { change: string; check: string; evidence: string[] }[];
+  sources: (EvidenceRef & { repository: string })[];
+};
+export type Investigation = {
+  open: boolean;
+  pins: LessonTarget[];
+  missing: string[];
+  messages: Message[];
+  reports: InvestigationReport[];
+  checkpoint?: { state: string; pendingTurn?: Lesson["pendingTurn"] };
 };

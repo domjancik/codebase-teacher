@@ -19,6 +19,7 @@ function key() {
 export async function voiceAcknowledgment(l: Lesson, turn: string, token: string, signal: AbortSignal) {
   if (sockets.get(l.id)?.token !== token || l.active !== turn || !l.pendingTurn) return;
   const { action, text } = l.pendingTurn;
+  if (action === "investigate") return "lookup";
   if (action === "research") return "research";
   if (action === "skip") return "advance";
   if (action === "hint") return "unsure";
@@ -91,7 +92,7 @@ export async function connect(l: Lesson, sdp: string, token: string) {
   const listener = (event: { type: string; turnId: string }) => {
     if (event.type !== "completed" || !delegation) return;
     const state = load(l.id),
-      approved = state.messages.find(
+      approved = publicState(state).messages.find(
         (m) => m.role === "teacher" && m.id === event.turnId,
       );
     if (approved)
@@ -175,11 +176,12 @@ export async function speechAudio(l: Lesson, messageId: string, signal: AbortSig
   signal.throwIfAborted();
   const live = cue !== undefined && l.active === messageId ? publicState(load(l.id)) : undefined;
   const m = live?.partial?.id === messageId ? live.partial :
-    (live?.messages ?? l.messages).find(m => m.id === messageId && m.role === "teacher" && !m.superseded && !m.failure);
+    (live?.messages ?? publicState(l).messages).find(m => m.id === messageId && m.role === "teacher" && !m.superseded && !m.failure);
   if (!m || l.state === "error") throw Error("Approved speech unavailable.");
   const input = cue === undefined ? m.text : speechCues(m.text)[cue];
   if (!input) throw Error("Unknown speech segment.");
-  const sources = (live?.evidence ?? l.evidence).filter(e => m.evidence.includes(e.id)).map(e => [e.digest, e.scope]);
+  const report = l.investigation?.reports.find(r=>r.id===messageId);
+  const sources = (report?.sources ?? live?.evidence ?? l.evidence).filter(e => m.evidence.includes(e.id)).map(e => [e.digest, e.scope]);
   const metadata = {
     revision: l.target.head, base: l.target.base, message: messageId, cue,
     renderer: "speech/v1", sources: m.evidence,

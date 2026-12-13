@@ -129,6 +129,38 @@ async function matches(checkout: string, repo: (typeof repositories)[number]) {
   return ids.includes("github.com/" + repo.owner + "/" + repo.id);
 }
 
+// Only named catalog checkouts are eligible. A matching Git remote is
+// sufficient even if this checkout currently has no selectable tracks.
+export async function investigationPeers(
+  names: string[],
+  primary: LessonTarget,
+) {
+  const directory =
+    process.env.TEACHER_CHECKOUT_ROOT ?? path.resolve(root, "..");
+  const found = [];
+  for (const repo of repositories) {
+    if (
+      !names.includes(repo.id) ||
+      primary.repo.endsWith("/" + repo.id) ||
+      primary.track?.repositoryId === repo.id
+    )
+      continue;
+    try {
+      const checkout = await realpath(path.join(directory, repo.id));
+      if (checkout !== primary.checkout && (await matches(checkout, repo)))
+        found.push({
+          checkout,
+          repo: "github.com/" + repo.owner + "/" + repo.id,
+        });
+    } catch {
+      /* A missing checkout is reported as a coverage gap. */
+    }
+  }
+  return found;
+}
+
+export const investigationNames = repositories.map((r) => r.id);
+
 export async function catalog(
   directory = process.env.TEACHER_CHECKOUT_ROOT ?? path.resolve(root, ".."),
 ): Promise<{ repositories: CatalogRepository[] }> {

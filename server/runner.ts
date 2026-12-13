@@ -193,33 +193,8 @@ export function runner(
             if (signal.aborted || received || error instanceof CommandError) throw error;
           }
         }
-        const args =
-          p === "codex"
-            ? codexArgs(schema)
-            : [
-                "-p",
-                "--restricted",
-                ...(coaching ? ["--effort", "low"] : []),
-                "--strict-mcp-config",
-                "--mcp-config",
-                '{"mcpServers":{}}',
-                "--tools",
-                "",
-                "--permission-mode",
-                "dontAsk",
-                "--no-session-persistence",
-                "--disable-slash-commands",
-                "--output-format",
-                "json",
-                "--json-schema",
-                JSON.stringify(schema),
-              ];
         yield { type: "progress" };
-        const raw = await command(bin, args, {
-          input: skill + "\n\n" + prompt,
-          signal,
-          timeout: 150000,
-        });
+        const raw = await structuredCommand(p, schema, skill + "\n\n" + prompt, signal, bin, coaching);
         const value = resultSchema.parse(parseResult(p, raw));
         if (signal.aborted) yield { type: "cancelled" };
         else yield { type: "completed", value };
@@ -236,4 +211,41 @@ export function runner(
       }
     },
   };
+}
+
+export async function structuredCommand(
+  p: Provider,
+  schema: object,
+  input: string,
+  signal: AbortSignal,
+  bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
+  coaching = false,
+) {
+  const args =
+    p === "codex"
+      ? codexArgs(schema)
+      : [
+          "-p",
+          "--restricted",
+          ...(coaching ? ["--effort", "low"] : []),
+          "--strict-mcp-config",
+          "--mcp-config",
+          '{"mcpServers":{}}',
+          "--tools",
+          "",
+          "--permission-mode",
+          "dontAsk",
+          "--no-session-persistence",
+          "--disable-slash-commands",
+          "--output-format",
+          "json",
+          "--json-schema",
+          JSON.stringify(schema),
+        ];
+  const raw = await command(bin, args, {
+    input,
+    signal,
+    timeout: 150000,
+  });
+  return raw;
 }

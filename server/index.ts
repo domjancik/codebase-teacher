@@ -21,6 +21,8 @@ import {
   publish,
   refresh,
   startTurn,
+  resumeLesson,
+  reopenInvestigation,
   switchProvider,
 } from "./lesson";
 import { diagnostics } from "./doctor";
@@ -125,7 +127,7 @@ router.use(async (req, res, next) => {
     try {
       const force = (req.method === "GET" && req.path === "/open") ||
         (req.method === "POST" && req.path === "/refresh");
-      await authorize(l, force, controller.signal);
+      await authorize(req.path==="/resume"?{...l,investigation:undefined}:l, force, controller.signal);
       if (res.destroyed) return;
     } finally {
       res.off("close", onClose);
@@ -162,6 +164,8 @@ router.get("/events", (req, res) => {
     clearInterval(pulse);
   });
 });
+router.post("/reports", async (_req,res)=>res.json(publicState(await reopenInvestigation(res.locals.id))));
+router.post("/resume", (_req,res)=>res.json(publicState(resumeLesson(res.locals.id))));
 router.post("/turn", (req, res) => {
   const v = z
     .object({
@@ -169,7 +173,7 @@ router.post("/turn", (req, res) => {
       focus: z.object({scene:z.string(), step:z.string(), expand:z.boolean()}).optional(),
       text: z.string().trim().max(8000).default(""),
       action: z
-        .enum(["answer", "explain", "hint", "skip", "research", "retry"])
+        .enum(["investigate","answer", "explain", "hint", "skip", "research", "retry"])
         .default("answer"),
     })
     .parse(req.body);
@@ -184,6 +188,7 @@ router.post("/view", (req, res) => {
     .parse(req.body);
   const l = load(res.locals.id),
     scene = l.board.find((s) => s.id === view.scene);
+  if(l.investigation?.open)throw Error("Resume the lesson first.");
   if (!scene?.steps.some((s) => s.id === view.step))
     throw Error("Unknown scene step.");
   l.view = view;
@@ -211,7 +216,7 @@ router.post("/practice", (req,res)=>{
     res.json(practiceSummary(lesson));
     return;
   }
-  if (lesson.state==="error") throw Error("Finish this turn before starting a review.");
+  if (lesson.investigation?.open || lesson.state==="error") throw Error("Finish this turn before starting a review.");
   const turn=randomUUID();
   lesson.messages.push({id:turn,reviewId:item.id,role:"teacher",text:item.question,time:Date.now(),evidence:[]});
   lesson.state="prediction";
@@ -232,7 +237,7 @@ router.post("/concepts", (req, res) => {
   if (remove) {
     if (index >= 0) concepts.splice(index, 1);
   } else if (index < 0) {
-    const message = [...lesson.messages, activeReply(lesson)].find(m => m?.id === messageId);
+    const message = [...publicState(lesson).messages, activeReply(lesson)].find(m => m?.id === messageId);
     const context = message?.role === "teacher" && !message.failure && speechCues(message.text)[cue];
     if (!context || context.slice(start, start + term.length) !== term) throw Error("Select a term in one teacher sentence.");
     concepts.unshift({ messageId, cue, start, term, context });
