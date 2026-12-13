@@ -1,5 +1,5 @@
 {
-  "runner": { "provider": "codex", "codexBin": "codex", "claudeBin": "claude" },
+  "runner": { "provider": "codex", "codexBin": "codex", "codexModel": "gpt-6.2-astra", "codexEffort": "low", "codexSpeed": "standard", "claudeBin": "claude" },
   "unblocked": { "serverName": "unblocked", "via": "active", "ttlMinutes": 60 },
   "target": {
     "checkoutPath": null,

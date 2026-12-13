@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import { evidenceBasis } from "../shared/evidence";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { TeacherReply } from "./TeacherReply";
 import {
@@ -18,18 +19,23 @@ import {
   MicOff,
   Minimize2,
   PanelRight,
+  Pause,
+  Play,
+  RotateCcw,
   RefreshCw,
   Square,
   X,
 } from "lucide-react";
 import type { Lesson, TargetInput, Provider } from "../shared/types";
 import { request } from "./api";
+import { watchLesson } from "./lesson-events";
 import { Target } from "./Target";
 import { Board } from "./Board";
 import { Teacher, stateLabel, type TeacherState } from "./Teacher";
 import { type Catalog, loadCatalog } from "./catalog";
-import { LessonVoice, type SpokenCue } from "./voice";
+import { LessonVoice, type SpokenCue, type Playback } from "./voice";
 import "./style.css";
+import "./narration.css";
 type Panel = "history" | "diagnostics" | "recap" | null;
 const empty: TargetInput = {
   checkoutPath: null,
@@ -74,6 +80,7 @@ function useNarrow() {
 function App() {
   const narrow = useNarrow();
   const [ready, setReady] = useState(false);
+  const [lessonVersion, setLessonVersion] = useState(0);
   const [l, setLesson] = useState<Lesson | null>(null),
     [initial, setInitial] = useState(empty),
     [catalog, setCatalog] = useState<Catalog>({ repositories: [] }),
@@ -86,9 +93,14 @@ function App() {
     [dialog, setDialog] = useState<any>(null),
     [recap, setRecap] = useState(""),
     [decisions, setDecisions] = useState(""),
+    [proposal, setProposal] = useState<"accept" | "dismiss" | null>(null),
+    [restoreVersion, setRestoreVersion] = useState<number>(),
     [recapVersion, setRV] = useState(0),
     [err, setErr] = useState(""),
-    [draft, setDraft] = useState(""),
+    [reconnecting, setReconnecting] = useState(false),
+    [draft, updateDraft] = useState(""),
+    [firstAudioMs, setFirstAudioMs] = useState<number | null>(null),
+    [playback, setPlayback] = useState<Playback | null>(null),
     [voiceStatus, setVS] = useState(""),
     [spokenCue, setSpokenCue] = useState<SpokenCue | null>(null),
     [hands, setHands] = useState(true),
@@ -100,8 +112,13 @@ function App() {
     [width, setWidth] = useState(30);
   const current = useRef<Lesson | null>(null),
     voice = useRef<LessonVoice | null>(null),
+    audioTimer = useRef<{ id: string; start: number } | null>(null),
+    bookmark = useRef<Playback | null>(null),
     spoken = useRef(""),
     epoch = useRef(0),
+    draftVersion = useRef(0),
+    navigation = useRef(0),
+    panelVersion = useRef(0),
     end = useRef<HTMLDivElement>(null),
     composer = useRef<HTMLTextAreaElement>(null),
     // The microphone level feeds the 3D teacher through a ref, so a level
@@ -109,6 +126,21 @@ function App() {
     level = useRef(0),
     seen = useRef({ lesson: "", message: "", scenes: 0 }),
     reactionTimer = useRef(0);
+  function setDraft(value: React.SetStateAction<string>) {
+    draftVersion.current++;
+    updateDraft(value);
+  }
+  function reconcile(next: Lesson, version: number) {
+    const existing = current.current;
+    if (version !== epoch.current || existing?.id !== next.id || existing.seq > next.seq) return false;
+    update(next);
+    return true;
+  }
+  async function openLesson(url: string, body?: object) {
+    const version = ++navigation.current;
+    const next = await request<Lesson>(url, body);
+    if (version === navigation.current) enter(next);
+  }
   function update(next: Lesson) {
     current.current = next;
     setLesson(next);
@@ -117,6 +149,8 @@ function App() {
   function disconnect() {
     voice.current?.close();
     voice.current = null;
+    setPlayback(null);
+    audioTimer.current = null;
     setVS("");
     setSpokenCue(null);
     setHands(true);
@@ -125,6 +159,9 @@ function App() {
   function enter(next: Lesson) {
     disconnect();
     epoch.current++;
+    setLessonVersion(epoch.current);
+    navigation.current++;
+    setReconnecting(false);
     update(next);
     localStorage.setItem("teacher.lesson", next.id);
     setSetup(false);
@@ -136,6 +173,9 @@ function App() {
     setDraft("");
     setCaption("");
     spoken.current = "";
+    bookmark.current = null;
+    audioTimer.current = null;
+    setFirstAudioMs(null);
   }
   useEffect(() => {
     void (async () => {
@@ -146,7 +186,7 @@ function App() {
         setP(c.provider);
         setHasVoice(c.voice);
         const id = localStorage.getItem("teacher.lesson");
-        if (id) enter(await request("lessons/" + id + "/open"));
+        if (id) await openLesson("lessons/" + id + "/open");
       } catch (e) {
         setErr((e as Error).message);
       } finally {
@@ -157,51 +197,52 @@ function App() {
   }, []);
   useEffect(() => {
     if (!l || setup) return;
-    const id = l.id,
-      es = new EventSource("/api/lessons/" + id + "/events");
-    es.onmessage = async (event) => {
-      const ev = JSON.parse(event.data),
-        v = epoch.current;
-      try {
-        const n: Lesson = await request("lessons/" + id);
-        if (
-          v !== epoch.current ||
-          id !== current.current?.id ||
-          n.seq < (current.current?.seq ?? 0)
-        )
-          return;
-        update(n);
-        voice.current?.workingTurn(n.active, ev.type === "started" && ev.turnId === n.active);
-        if (
-          ev.type === "completed" &&
-          voice.current &&
-          !n.active &&
-          n.messages.at(-1)?.id === ev.turnId &&
-          spoken.current !== ev.turnId
-        ) {
-          spoken.current = ev.turnId;
-          requestAnimationFrame(() => {
-            if (current.current?.seq === n.seq)
-              void voice.current
-                ?.speak(ev.turnId, n.messages.at(-1)!.text)
-                .catch(() => setVS("Speech unavailable"));
-          });
+    const version = epoch.current;
+    return watchLesson(l.id, {
+      started: (id) => {
+        if (version !== epoch.current) return;
+        setFirstAudioMs(null);
+        audioTimer.current = voice.current ? {id, start: performance.now()} : null;
+      },
+      reconnecting: (pending) => {
+        if (version === epoch.current) setReconnecting(pending);
+      },
+      received: (next, event) => {
+        const previous = current.current;
+        if (!reconcile(next, version)) return;
+        const session = voice.current;
+        if (!session) return;
+        const partial = next.partial;
+        const message = partial ?? next.messages.at(-1);
+        const completed = event.type === "completed" && message?.id === event.turnId;
+        const recovered = previous?.active === message?.id ||
+          (previous && next.seq > previous.seq && previous.messages.at(-1)?.id !== message?.id);
+        const ready = !next.active && next.state !== "error" && (completed || recovered);
+        session.cancelPartialUnless(partial?.id ?? (ready ? message?.id : undefined));
+        session.workingTurn(next.active, !partial && (previous?.active !== next.active ||
+          (event.type === "started" && event.turnId === next.active)));
+        if (message?.role !== "teacher" || message.superseded) return;
+        if (partial || (ready && spoken.current !== message.id)) {
+          if (!partial) spoken.current = message.id;
+          session.follow(message.id, message.text, !!partial);
         }
-      } catch (e) {
-        if (v === epoch.current) {
-          setErr((e as Error).message);
-          disconnect();
-          current.current = null;
-          setLesson(null);
-          setSetup(true);
-        }
-      }
-    };
-    return () => es.close();
-  }, [l?.id, setup]);
+      },
+      unavailable: (error) => {
+        if (version !== epoch.current) return;
+        epoch.current++;
+        disconnect();
+        setReconnecting(false);
+        setPanel(null);
+        setErr(error.message);
+        current.current = null;
+        setLesson(null);
+        setSetup(true);
+      },
+    });
+  }, [l?.id, setup, lessonVersion]);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [l?.messages.length]);
+  }, [l?.messages.length, l?.partial?.id]);
   // Short reactions to what just happened: a verdict on the learner's answer,
   // or a new scene on the board. Opening a lesson does not trigger one.
   useEffect(() => {
@@ -237,40 +278,62 @@ function App() {
   }, [l?.id, l?.messages.at(-1)?.id, l?.board.length, setup]);
   useEffect(() => () => clearTimeout(reactionTimer.current), []);
   useEffect(() => {
+    let held = false;
+    function release() {
+      held = false;
+      if (!hands) voice.current?.releasePushToTalk();
+    }
     function key(e: KeyboardEvent) {
+      if (e.type === "keyup") {
+        if (held && (e.code === "Space" || e.key === "Alt")) release();
+        return;
+      }
       if (e.key === "Escape") {
+        release();
         setPanel(null);
-        if (voice.current) voice.current.stopSpeech();
+        voice.current?.stopSpeech();
       }
       if (e.code === "Space" && e.altKey && !hands && voice.current && !e.repeat) {
         e.preventDefault();
-        voice.current.listen(e.type === "keydown");
+        held = true;
+        voice.current.listen(true);
       }
+    }
+    function visibility() {
+      if (document.hidden) release();
     }
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
+      release();
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, [hands]);
   const path = (suffix: string) => "lessons/" + l?.id + "/" + suffix;
   async function act(fn: () => Promise<unknown>) {
+    const version = epoch.current;
     setErr("");
     try {
       await fn();
     } catch (e) {
-      setErr((e as Error).message);
+      if (version === epoch.current) setErr((e as Error).message);
     }
   }
   async function command(action: string, text = "") {
     if (!l) return;
+    const version = epoch.current, submitted = draftVersion.current;
     voice.current?.stopSpeech();
     await request(path("turn"), {
       text,
       action,
       revises: action === "answer" ? revises || undefined : undefined,
     });
+    if (epoch.current !== version || draftVersion.current !== submitted || action !== "answer" || text !== draft.trim()) return;
     setRevises("");
     setDraft("");
     setCaption("");
@@ -280,22 +343,28 @@ function App() {
     void act(() => command("answer", draft.trim()));
   }
   async function openPanel(p: Panel) {
+    const version = ++panelVersion.current;
     setPanel(p);
     setDialog(null);
     setErr("");
-    if (p === "history") setDialog(await request("lessons"));
-    if (p === "diagnostics")
-      setDialog(await request("diagnostics?provider=" + provider));
+    if (p === "history" || p === "diagnostics") {
+      const next = await request(p === "history" ? "lessons" : "diagnostics?provider=" + provider);
+      if (panelVersion.current === version) setDialog(next);
+    }
     if (p === "recap" && l) {
       setRecap(l.card.recap);
       setDecisions(l.card.decisions.join("\n"));
       setRV(l.card.version);
+      setProposal(null);
+      setRestoreVersion(undefined);
     }
   }
   function target() {
     disconnect();
     if (l?.active) void request(path("cancel"), {});
     epoch.current++;
+    navigation.current++;
+    setReconnecting(false);
     setSetup(true);
     setTab("board");
   }
@@ -316,7 +385,7 @@ function App() {
         setCaption("");
         void request("lessons/" + l.id + "/turn", { action: "answer", text })
           .catch((error) => {
-            if (current.current?.id !== l.id) return;
+            if (voice.current !== session || current.current?.id !== l.id) return;
             setErr(error.message);
             setDraft((d) => d ? d + "\n" + text : text);
           });
@@ -330,22 +399,45 @@ function App() {
       (v) => {
         level.current = Math.min(1, v * 5);
       },
-      (cue) => { if (voice.current === session) setSpokenCue(cue); },
-      () => !!current.current?.active,
+      (cue) => {
+        if (voice.current !== session) return;
+        setSpokenCue(cue);
+        const timer = audioTimer.current;
+        if (timer && timer.id === cue?.messageId) {
+          setFirstAudioMs(Math.round(performance.now() - timer.start));
+          audioTimer.current = null;
+        }
+      },
+      (progress) => {
+        if (voice.current !== session) return;
+        if (progress) bookmark.current = progress;
+        setPlayback(progress);
+      },
     );
     voice.current = session;
     try {
       await session.open();
-      const m = current.current?.messages.at(-1);
-      if (voice.current === session && m?.role === "teacher") {
-        spoken.current = m.id;
-        await session.speak(m.id, m.text);
+      const lesson = current.current;
+      const m = lesson?.partial ?? lesson?.messages.at(-1);
+      if (voice.current === session && m?.role === "teacher" && !m.superseded && lesson?.state !== "error") {
+        const saved = bookmark.current;
+        if (saved) session.setRate(saved.rate);
+        if (!lesson?.partial) spoken.current = m.id;
+        if (saved?.messageId === m.id && saved.finished) session.restore(m.id, m.text, saved);
+        else await session.speak(m.id, m.text, saved?.messageId === m.id ? saved.index : 0, !!lesson?.partial);
       }
     } catch (e) {
       if (voice.current === session) disconnect();
       throw e;
     }
   }
+  const seekSentence = useCallback((messageId: string, index: number) => {
+    const lesson = current.current;
+    const partial = lesson?.partial?.id === messageId;
+    const message = partial ? lesson?.partial : lesson?.messages.find(m => m.id === messageId);
+    if (message?.role === "teacher" && !message.superseded)
+      void voice.current?.speak(message.id, message.text, index, partial);
+  }, []);
   const active = !!l && !setup,
     busy = active && !!l.active,
     stopTurn = busy && !draft.trim(),
@@ -367,7 +459,7 @@ function App() {
                 : active
                   ? "ready"
                   : "standby",
-    teacherState = busy ? base : (reaction ?? base),
+    teacherState = busy || voiceStatus === "Speaking" ? base : (reaction ?? base),
     status =
       voiceStatus === "Speaking"
         ? voiceStatus
@@ -393,6 +485,22 @@ function App() {
     >
       {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
     </button>
+  );
+  const controls = playback && (
+    <div className="narration" role="group" aria-label="Narration">
+      <button
+        title={playback.finished ? "Replay reply" : playback.paused ? "Resume narration" : "Pause narration"}
+        onClick={() => playback.paused || playback.finished ? voice.current?.resume() : voice.current?.pause()}
+      >
+        {playback.paused || playback.finished ? <Play size={15} /> : <Pause size={15} />}
+      </button>
+      <button title="Repeat sentence" onClick={() => voice.current?.repeat()}>
+        <RotateCcw size={15} />
+      </button>
+      <select aria-label="Narration speed" value={playback.rate} onChange={e => voice.current?.setRate(+e.target.value)}>
+        {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+      </select>
+    </div>
   );
   const statusChip = (
     <small className="status">
@@ -488,6 +596,7 @@ function App() {
                 )}
                 {micToggle}
               </div>
+              {controls}
             </div>
           )}
           <div className="mobiletabs">
@@ -509,19 +618,23 @@ function App() {
           <main className={"split mobile-" + tab}>
             <aside className="rail">
               <div className="conversation" aria-live="polite">
-                {l.messages.map((m) => (
+                {(l.partial ? [...l.messages, l.partial] : l.messages).map((m) => (
                   <article
                     className={
                       "message " + m.role + (m.superseded ? " superseded" : "")
                     }
                     key={m.id}
+                    data-partial={m.id === l.partial?.id || undefined}
                   >
                     <span className="srOnly">
                       {m.role === "teacher" ? "Teacher" : "You"}
                     </span>
                     {m.superseded && <small>Superseded</small>}
                     {m.role === "teacher" ? (
-                      <TeacherReply text={m.text} cue={spokenCue?.messageId === m.id ? spokenCue.index : undefined} />
+                      <TeacherReply messageId={m.id} text={m.text} cue={spokenCue?.messageId === m.id ? spokenCue.index : undefined}
+                        onSeek={voiceStatus && voiceStatus !== "Connecting…" && !m.superseded && l.state !== "error"
+                          ? seekSentence
+                          : undefined} />
                     ) : (
                       <p>{m.text}</p>
                     )}
@@ -545,6 +658,7 @@ function App() {
                           return (
                             e && (
                               <div key={id}>
+                                <small>{evidenceBasis(e)} · </small>
                                 {e.url ? (
                                   <a
                                     target="_blank"
@@ -582,7 +696,7 @@ function App() {
                       )}
                   </article>
                 ))}
-                {busy && <p className="thinking">{progress}</p>}
+                {busy && !l.partial && <p className="thinking">{progress}</p>}
                 <div ref={end} />
               </div>
               <div className="composeArea">
@@ -628,8 +742,9 @@ function App() {
                           e.currentTarget.setPointerCapture(e.pointerId);
                           voice.current?.listen(true);
                         }}
-                        onPointerUp={() => voice.current?.listen(hands)}
-                        onPointerCancel={() => voice.current?.listen(false)}
+                        onPointerUp={() => voice.current?.releasePushToTalk()}
+                        onPointerCancel={() => voice.current?.releasePushToTalk()}
+                        onLostPointerCapture={() => voice.current?.releasePushToTalk()}
                         title="Alt+Space"
                       >
                         Hold to talk
@@ -643,9 +758,10 @@ function App() {
                       onChange={(e) => {
                         const p = e.target.value as Provider;
                         voice.current?.stopSpeech();
-                        void act(async () =>
-                          update(await request(path("provider"), { provider: p })),
-                        );
+                        const version = epoch.current;
+                        void act(async () => {
+                          reconcile(await request(path("provider"), { provider: p }), version);
+                        });
                       }}
                     >
                       <option value="codex">Codex CLI</option>
@@ -670,6 +786,7 @@ function App() {
                 </div>
                 {voiceStatus && (
                   <div className="voiceTools">
+                    {!narrow && controls}
                     <label>
                       <input
                         type="checkbox"
@@ -750,9 +867,7 @@ function App() {
                     {l.latest && (
                       <button
                         onClick={() =>
-                          act(async () =>
-                            enter(await request(path("latest"), {})),
-                          )
+                          act(() => openLesson(path("latest"), {}))
                         }
                       >
                         Switch to latest
@@ -773,7 +888,15 @@ function App() {
                     </button>
                   </div>
                 </div>
-                <Board key={l.id} l={l} openScene={openScene} spokenCue={spokenCue} />
+                <Board key={l.id} l={l} openScene={openScene} spokenCue={spokenCue}
+                  onAsk={(scene, step, label, expand) => {
+                    voice.current?.stopSpeech();
+                    const text = expand
+                      ? "Draw a detailed diagram of " + label + " and its connections."
+                      : "Explain " + label + " in the current flow.";
+                    void act(() => request(path("turn"), {action:"explain", text, focus:{scene, step, expand}}));
+                    if (!expand && narrow) setTab("chat");
+                  }} />
               </div>
               {!narrow && (
                 <div
@@ -821,6 +944,7 @@ function App() {
           )}
         </>
       )}
+      {reconnecting && !err && <div className="toast" role="status">Reconnecting to the lesson…</div>}
       {err && (
         <div className="toast" role="alert">
           {err}
@@ -868,9 +992,7 @@ function App() {
                       className="historyRow"
                       key={r.id}
                       onClick={() =>
-                        act(async () =>
-                          enter(await request("lessons/" + r.id + "/open")),
-                        )
+                        act(() => openLesson("lessons/" + r.id + "/open"))
                       }
                     >
                       <FolderGit2 size={17} />
@@ -901,6 +1023,8 @@ function App() {
                         </dd>
                       </React.Fragment>
                     ))}
+                    <dt>Codex settings</dt>
+                    <dd>{dialog.codexModel} · {dialog.codexEffort} reasoning · {dialog.codexSpeed}</dd>
                     <dt>Unblocked</dt>
                     <dd>
                       {dialog.unblocked} ({dialog.via})
@@ -915,6 +1039,11 @@ function App() {
                       Cache {l.metrics.hits} hits / {l.metrics.misses} misses ·
                       first board {l.metrics.firstBoardMs ?? "—"} ms · last turn{" "}
                       {l.metrics.turnMs ?? "—"} ms
+                      {l.metrics.timing && <>
+                        <br />Retrieval {l.metrics.timing.retrievalMs} ms · generation {l.metrics.timing.generationMs} ms · validation {l.metrics.timing.validationMs} ms
+                        <br />First text {l.metrics.timing.firstTextMs} ms
+                        {firstAudioMs != null && <> · First audio {firstAudioMs} ms</>}
+                      </>}
                     </p>
                   )}
                 </>
@@ -923,6 +1052,37 @@ function App() {
               ))}
             {panel === "recap" && l && (
               <>
+                {l.card.suggestion && !proposal && (
+                  <details open>
+                    <summary>Suggested additions</summary>
+                    <p style={{whiteSpace:"pre-wrap"}}>{l.card.suggestion.recap}</p>
+                    {l.card.suggestion.decisions.map(d => <p key={d}>{d}</p>)}
+                    <div className="actions">
+                      <button onClick={() => {
+                        const suggestion = l.card.suggestion!;
+                        setRecap([recap, suggestion.recap].filter(Boolean).join("\n\n"));
+                        setDecisions([...new Set([...decisions.split("\n"), ...suggestion.decisions])].filter(Boolean).join("\n"));
+                        setProposal("accept");
+                      }}>Add to draft</button>
+                      <button onClick={() => setProposal("dismiss")}>Dismiss</button>
+                    </div>
+                  </details>
+                )}
+                {proposal && <small>{proposal === "accept" ? "Additions included in draft." : "Suggestions will be dismissed when you save."}</small>}
+                {!!l.card.history?.length && <details>
+                  <summary>Saved versions</summary>
+                  {l.card.history.map(entry => <section key={entry.version}>
+                    <b>{new Date(entry.savedAt).toLocaleString()}</b>
+                    <p style={{whiteSpace:"pre-wrap"}}>{entry.recap}</p>
+                    {entry.decisions.map((d, i) => <p key={i}>{d}</p>)}
+                    <button onClick={() => {
+                      setRecap(entry.recap);
+                      setDecisions(entry.decisions.join("\n"));
+                      setRestoreVersion(entry.version);
+                      setProposal(null);
+                    }}>Restore to draft</button>
+                  </section>)}
+                </details>}
                 <label>
                   Agreed model
                   <textarea
@@ -945,15 +1105,23 @@ function App() {
                     className="primary"
                     onClick={() =>
                       act(async () => {
+                        const version = panelVersion.current;
                         const c = await request(path("recap"), {
                           recap,
                           version: recapVersion,
+                          restoreVersion,
+                          acceptSuggestion: proposal === "accept",
+                          dismissSuggestion: proposal === "dismiss",
                           decisions: decisions
                             .split("\n")
                             .map((s) => s.trim())
                             .filter(Boolean),
                         });
-                        setRV(c.version);
+                        if (version === panelVersion.current) {
+                          setRV(c.version);
+                          setProposal(null);
+                          setRestoreVersion(undefined);
+                        }
                       })
                     }
                   >

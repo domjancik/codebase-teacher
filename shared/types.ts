@@ -54,7 +54,7 @@ export type EvidenceRef = {
 };
 export type Claim = {
   text: string;
-  kind: "implemented" | "intended" | "observed" | "inferred" | "unresolved";
+  kind: "implemented" | "tested" | "intended" | "observed" | "inferred" | "unresolved";
   evidence: string[];
 };
 export type Assessment = {
@@ -78,6 +78,7 @@ export type Step = {
   kind?: Claim["kind"];
 };
 type SceneBase = {
+  parentId?: string;
   scenarios?: { name: string; steps: string[] }[];
   id: string;
   title: string;
@@ -95,6 +96,7 @@ export type BoardScene = SceneBase &
     | { type: "comparison" }
   );
 export type Message = {
+  failure?: boolean;
   extended?: boolean;
   updatedDirections?: string;
   sceneId?: string;
@@ -113,15 +115,25 @@ export type TeacherTurn = {
   board: BoardScene | null;
   next: "listening" | "prediction" | "clarify" | "open";
 };
-export type LessonCard = {
-  version: number;
+export type RecapContent = {
   recap: string;
-  checks: string[];
   sources: string[];
   decisions: string[];
+};
+export type RecapRevision = RecapContent & { version: number; savedAt: number };
+export type LessonCard = RecapContent & {
+  version: number;
+  edited?: boolean;
+  suggestion?: RecapContent;
+  history?: RecapRevision[];
+  checks: string[];
   shareStatus: "private";
 };
+export type DiagramFocus = { scene: string; step: string; expand: boolean };
+export type LessonAction = "answer" | "explain" | "hint" | "skip" | "research" | "prepare";
 export type Lesson = {
+  partial?: Message;
+  pendingTurn?: { focus?: DiagramFocus; action: LessonAction; text: string; previousState: string };
   phase?: "retrieving" | "composing" | null;
   view?: { scene: string; step: string; pinned: boolean };
   id: string;
@@ -142,6 +154,13 @@ export type Lesson = {
     misses: number;
     firstBoardMs: number | null;
     turnMs: number | null;
+    timing?: {
+      retrievalMs: number;
+      generationMs: number;
+      validationMs: number;
+      firstTextMs: number;
+      firstAudioMs?: number;
+    };
     transfer: "supported" | "open" | null;
   };
   created: number;

@@ -45,3 +45,20 @@
   .relationshipGroup { grid-template-columns: 1fr; gap: .4rem; }
   .relationshipGroup ul { margin-left: 1rem; }
 }
+.diagramTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 6px;
+  font-size: 13px;
+}
+.diagramTools strong { overflow-wrap: anywhere; margin-right: auto; }
+.diagramTools button { max-width: 100%; overflow-wrap: anywhere; }
+.diagramTools button[aria-pressed=true] { background: #294937; color: white; }
+.relationshipGroup .spokenEdge > span {
+  background: #ffe7a2;
+  color: #382807;
+  border-radius: 4px;
+  box-shadow: 0 0 0 3px #ffe7a2;
+}

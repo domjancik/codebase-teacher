@@ -1,3 +1,4 @@
+import { evidenceBasis } from "../shared/evidence";
 import { request } from "./api";
 import "./diagram.css";
 import { Inline, StepText, plain } from "./Inline";
@@ -39,7 +40,7 @@ function Source({ e, focus }: { e: EvidenceRef; focus?: PointerTarget }) {
     <section className="source" data-teacher-pointer={pointing && lineIndex === undefined ? "excerpt" : undefined}>
       <header>
         {pointing ? <MousePointer2 size={15} aria-label="Teacher pointer" /> : <Code2 size={15} />}
-        <b>{e.path}</b>
+        <b>{e.path}</b> <span>{evidenceBasis(e)}</span>
         <small>
           {(e.anchorRevision ?? e.revision)?.slice(0, 8) ?? "Context"}
         </small>
@@ -86,7 +87,8 @@ function Source({ e, focus }: { e: EvidenceRef; focus?: PointerTarget }) {
   );
 }
 const pointerPreference = "teacher.board.pointer";
-export function Board({ l, openScene, spokenCue }: {
+export function Board({ l, openScene, spokenCue, onAsk }: {
+  onAsk?: (scene: string, step: string, label: string, expand: boolean) => void;
   l: Lesson; openScene?: { id: string } | null; spokenCue?: SpokenCue | null;
 }) {
   const [pointerEnabled, setPointerEnabled] = useState(() => {
@@ -96,6 +98,7 @@ export function Board({ l, openScene, spokenCue }: {
     setPointerEnabled(!pointerEnabled);
     try { localStorage.setItem(pointerPreference, pointerEnabled ? "off" : "on"); } catch {}
   }
+  const [zoom, setZoom] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const [manual, setManual] = useState(l.view?.pinned ? l.view.scene : ""),
     [step, setStep] = useState(0),
@@ -118,6 +121,7 @@ export function Board({ l, openScene, spokenCue }: {
     setPlay(false);
     setSource("");
     setScenario("");
+    setZoom(false);
   }, [scene?.id, l.id]);
   const speaking = pointerEnabled && spokenCue ? l.messages.find(m => m.id === spokenCue.messageId) : undefined;
   const track = useMemo(() => speaking && scene ? pointerTrack(speaking, scene, l.evidence, l.target.head) : undefined,
@@ -196,6 +200,33 @@ export function Board({ l, openScene, spokenCue }: {
   const references = [...new Set([...(current?.evidence ?? scene.evidence), ...(focus?.evidence ?? [])])];
   const pointToReference = focus && !(focus.stepId && !baseSource) &&
     !focus.evidence.some(id => id === code?.id || id === chosen?.id);
+  const parent = l.board.find(s => s.id === scene.parentId);
+  const connected = new Set([current?.id]);
+  if (zoom && scene.type === "graph") {
+    for (const edge of scene.edges) {
+      if (edge.from === current?.id || edge.to === current?.id) {
+        connected.add(edge.from);
+        connected.add(edge.to);
+      }
+    }
+  }
+  const workspaces = new Map<string, string>();
+  for (const s of scene.steps) {
+    for (const id of s.evidence) {
+      const path = l.evidence.find(e => e.id === id)?.path;
+      const workspace = path?.match(/^workspaces\/([^/]+)\//)?.[1];
+      if (workspace && !workspaces.has(workspace)) workspaces.set(workspace, s.id);
+    }
+  }
+  function inspect(id: string) {
+    const index = visibleSteps.findIndex(s => s.id === id);
+    if (index < 0) setScenario("");
+    const selected = scene.steps.find(s => s.id === id)!;
+    setManual(scene.id);
+    setPlay(false);
+    setStep(index >= 0 ? index : scene.steps.indexOf(selected));
+    setSource(selected.evidence[0]);
+  }
   function select(s: BoardScene) {
     setManual(s.id);
     setStep(0);
@@ -256,20 +287,40 @@ export function Board({ l, openScene, spokenCue }: {
             </select>
           </label>
         )}
-        {scene.type === "graph" && (
-          <Graph
-            scene={scene}
-            stepId={current?.id}
-            pointerId={focus?.stepId}
-            select={(id) => {
-              const index = visibleSteps.findIndex((s) => s.id === id);
-              if (index >= 0) {
-                setManual(scene.id);
-                setStep(index);
-                setSource(visibleSteps[index].evidence[0]);
-              }
-            }}
-          />
+        {scene.type === "graph" && current && (
+          <>
+            {parent && <button className="quiet" onClick={() => select(parent)}>
+              <ChevronLeft size={14} /> Back to {plain(parent.title)}
+            </button>}
+            {workspaces.size > 1 && <div className="diagramTools">
+              <span>Workspaces</span>
+              {[...workspaces].map(([name, id]) => (
+                <button key={name} onClick={() => { inspect(id); setZoom(true); }}>{name}</button>
+              ))}
+            </div>}
+            <div className="diagramTools">
+              <strong>{current.node || plain(current.label)}</strong>
+              {onAsk && <>
+                <button disabled={!!l.active} onClick={() =>
+                  onAsk(scene.id, current.id, current.node || plain(current.label), false)}>Explain this node</button>
+                <button disabled={!!l.active} onClick={() => {
+                  setManual("");
+                  onAsk(scene.id, current.id, current.node || plain(current.label), true);
+                }}>Expand subsystem</button>
+              </>}
+              <button aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
+                {zoom ? "Show full diagram" : "Focus connections"}
+              </button>
+            </div>
+            <Graph
+              scene={zoom ? {...scene, steps: scene.steps.filter(s => connected.has(s.id)),
+                edges: scene.edges.filter(e => connected.has(e.from) && connected.has(e.to))} : scene}
+              stepId={current.id}
+              pointerId={focus?.stepId}
+              spoken={spokenCue?.text}
+              select={inspect}
+            />
+          </>
         )}
         {code ? (
           <Source e={code} focus={focus} />
@@ -291,7 +342,7 @@ export function Board({ l, openScene, spokenCue }: {
                 ) : (
                   <b>{String(i + 1).padStart(2, "0")}</b>
                 )}
-                {s.kind && <small className="kind">{s.kind}</small>}
+                {s.kind && <small className="kind">{s.kind === "intended" ? "documented" : s.kind}</small>}
                 <StepText text={s.label} />
                 {scene.type === "graph" &&
                   scene.edges.some((e) => e.from === s.id) && (
@@ -355,7 +406,7 @@ export function Board({ l, openScene, spokenCue }: {
                 <button key={id} onClick={() => setSource(id)}
                   data-teacher-pointer={pointToReference && focus.evidence.includes(id) ? "reference" : undefined}>
                   <Link2 size={13} />
-                  {e.path}
+                  {evidenceBasis(e)} · {e.path}
                   {e.start ? " · L" + e.start + "–" + e.end : ""}
                 </button>
               )
@@ -372,13 +423,23 @@ function Graph({
   scene,
   stepId,
   pointerId,
+  spoken,
   select,
 }: {
   scene: Extract<BoardScene, { type: "graph" }>;
   stepId?: string;
   pointerId?: string;
+  spoken?: string;
   select: (id: string) => void;
 }) {
+  function narrated(edge: {from:string; to:string; label?:string}) {
+    if (!spoken || !pointerId || (edge.from !== pointerId && edge.to !== pointerId)) return false;
+    const other = scene.steps.find(s => s.id === (edge.from === pointerId ? edge.to : edge.from));
+    const text = spoken.toLowerCase();
+    return !!other?.node && text.includes(other.node.toLowerCase()) ||
+      !!edge.label && text.includes(edge.label.toLowerCase()) &&
+        scene.edges.filter(e => e.label === edge.label && (e.from === pointerId || e.to === pointerId)).length === 1;
+  }
   if (scene.steps.some((s) => s.node)) {
     const seen = new Set<string>();
     const node = (id: string) => {
@@ -403,7 +464,7 @@ function Graph({
               {node(s.id)}
               {edges.length > 0 && <ul>
                 {edges.map((edge, i) => (
-                  <li key={i}>
+                  <li key={i} className={narrated(edge) ? "spokenEdge" : undefined}>
                     <span><Inline text={edge.label || "connects to"} /> <b aria-hidden="true">→</b></span>
                     {node(edge.to)}
                   </li>
@@ -449,8 +510,8 @@ function Graph({
             y1={a.y + 18 * Math.sin(angle)}
             x2={b.x - 19 * Math.cos(angle)}
             y2={b.y - 19 * Math.sin(angle)}
-            stroke="#6a8869"
-            strokeWidth="2"
+            stroke={narrated(e) ? "#b46d0b" : "#6a8869"}
+            strokeWidth={narrated(e) ? 4 : 2}
             markerEnd="url(#arrow)"
           />
         );

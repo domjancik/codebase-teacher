@@ -1,4 +1,5 @@
 import { catalog } from "./catalog";
+import { editRecap } from "./recap";
 import express from "express";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
@@ -112,8 +113,19 @@ router.use(async (req, res, next) => {
     l.state = "interrupted";
     publish(l, "recovered");
   }
-  if (!["/cancel", "/voice/close"].includes(req.path))
-    await authorize(l, req.method === "GET" && req.path === "/open");
+  if (!["/cancel", "/voice/close"].includes(req.path)) {
+    const controller = new AbortController();
+    const onClose = () => controller.abort();
+    res.once("close", onClose);
+    try {
+      const force = (req.method === "GET" && req.path === "/open") ||
+        (req.method === "POST" && req.path === "/refresh");
+      await authorize(l, force, controller.signal);
+      if (res.destroyed) return;
+    } finally {
+      res.off("close", onClose);
+    }
+  }
   res.locals.id = id;
   next();
 });
@@ -149,6 +161,7 @@ router.post("/turn", (req, res) => {
   const v = z
     .object({
       revises: z.string().uuid().optional(),
+      focus: z.object({scene:z.string(), step:z.string(), expand:z.boolean()}).optional(),
       text: z.string().trim().max(8000).default(""),
       action: z
         .enum(["answer", "explain", "hint", "skip", "research", "retry"])
@@ -157,7 +170,7 @@ router.post("/turn", (req, res) => {
     .parse(req.body);
   if (v.action === "answer" && !v.text) throw Error("Enter a complete answer.");
   res.json({
-    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises),
+    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises, v.focus),
   });
 });
 router.post("/view", (req, res) => {
@@ -185,7 +198,6 @@ router.post("/provider", (req, res) =>
   ),
 );
 router.post("/refresh", async (_req, res) => {
-  await authorize(load(res.locals.id), true);
   res.json(publicState(await refresh(res.locals.id)));
 });
 router.post("/latest", async (_req, res) => {
@@ -204,20 +216,8 @@ router.post("/latest", async (_req, res) => {
   res.json(publicState(load(n.id)));
 });
 router.post("/recap", (req, res) => {
-  const text = z.string().max(12000).parse(req.body.recap),
-    decisions = z
-      .array(z.string().max(1200))
-      .max(30)
-      .optional()
-      .parse(req.body.decisions);
-  if (secret(text) || secret(JSON.stringify(decisions ?? [])))
-    throw Error("Remove the credential from this recap.");
   const l = load(res.locals.id);
-  if (req.body.version !== l.card.version)
-    throw Error("Recap changed. Reopen the current version.");
-  l.card.recap = text;
-  if (decisions) l.card.decisions = decisions;
-  l.card.version++;
+  editRecap(l.card, req.body);
   publish(l, "recap");
   res.json(l.card);
 });

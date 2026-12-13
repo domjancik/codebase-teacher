@@ -28,6 +28,9 @@ export const configSchema = z
       .object({
         provider,
         codexBin: z.string().min(1),
+        codexModel: z.string().regex(/^[a-zA-Z0-9._-]+$/),
+        codexEffort: z.enum(["low", "medium", "high", "xhigh"]),
+        codexSpeed: z.enum(["standard", "fast"]),
         claudeBin: z.string().min(1),
       })
       .strict(),

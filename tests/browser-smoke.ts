@@ -139,6 +139,7 @@ try {
     // a confirmed transcript reaches Chrome on a live WebRTC session.
     await p.getByTitle("Disconnect microphone").click();
     await p.getByTitle("Connect microphone").click();
+    await p.locator('.teacherReply [data-sentence="0"]').first().click({timeout: 45000});
     await marked.filter({hasText: "Describe dispatch in your own words."}).waitFor({ timeout: 45000 });
     for (let i = 1; i <= 2; i++) {
       await p.evaluate(() => {
@@ -151,7 +152,7 @@ try {
         i, { timeout: 45000 });
       await p.locator(".captions").filter({hasText: i === 1 ? /^Looking into that\.$/ : /^Let me check\.$/})
         .waitFor({timeout:10000});
-      await p.waitForFunction(n => document.querySelectorAll(".message.teacher").length === n + 1,
+      await p.waitForFunction(n => document.querySelectorAll(".message.teacher:not([data-partial])").length === n + 1,
         i, { timeout: 175000 });
       await p.getByText("Speaking", {exact:true}).first().waitFor({ timeout: 45000 }).catch(async (error) => {
         console.log("Voice state at timeout:", await p.locator(".presence .status").first().innerText());
@@ -169,7 +170,7 @@ try {
     .fill("The handler waits until the worker writes the record.");
   await p.getByLabel("Message to teacher").press("Enter");
   await p.waitForFunction(
-    (n) => document.querySelectorAll(".message.teacher").length > n,
+    (n) => document.querySelectorAll(".message.teacher:not([data-partial])").length > n,
     priorTeachers,
     { timeout: 170000 },
   );

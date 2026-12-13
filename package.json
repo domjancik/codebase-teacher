@@ -15,6 +15,7 @@
     "doctor": "tsx server/doctor.ts",
     "smoke": "tsx tests/live-smoke.ts",
     "test:calibrate": "tsx tests/calibrate.ts",
+    "smoke:ui": "npm run build:ui && node tests/ui-smoke.mjs",
     "smoke:browser": "tsx tests/browser-smoke.ts"
   },
   "dependencies": {

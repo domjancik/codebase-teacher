@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { LessonVoice, narrationCommand, type Playback, type SpokenCue } from "../src/voice";
+
+test("a validated prefix can pause, resume and extend into the final answer", async t => {
+  const played: Clip[] = [];
+  class Clip {
+    src = "";
+    playbackRate = 1;
+    onplaying?: () => void;
+    onended?: () => void;
+    async play() { played.push(this); this.onplaying?.(); }
+    pause() {}
+    removeAttribute() {}
+    load() {}
+  }
+  for (const [name, value] of Object.entries({
+    Audio: Clip, RTCPeerConnection: class { remoteDescription = {}; },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => original ? Object.defineProperty(globalThis, name, original) : Reflect.deleteProperty(globalThis, name));
+  }
+  const captions: (SpokenCue | null)[] = [];
+  const playback: (Playback | null)[] = [];
+  const noop = () => {};
+  const voice = new LessonVoice("lesson", noop, noop, noop, noop, noop,
+    c => captions.push(c), p => playback.push(p));
+  voice.follow("a", "One.", true);
+  voice.pause();
+  voice.follow("a", "One. Two.", true);
+  assert.equal(playback.at(-1)?.paused, true);
+  assert.equal(captions.at(-1), null);
+  voice.setRate(0.75);
+  voice.resume();
+  assert.equal(played[0], played[1]);
+  played.at(-1)?.onended?.();
+  assert.equal(captions.at(-1)?.text, "Two.");
+  assert.equal(played.at(-1)?.playbackRate, 0.75);
+  played.at(-1)?.onended?.();
+  voice.follow("a", "One. Two. Three.", false);
+  assert.equal(captions.at(-1)?.text, "Three.");
+  assert.equal(played.length, 4);
+  played.at(-1)?.onended?.();
+  assert.equal(playback.at(-1)?.finished, true);
+  voice.repeat();
+  assert.equal(captions.at(-1)?.index, 2);
+  voice.follow("b", "Draft.", true);
+  voice.cancelPartialUnless();
+  assert.equal(captions.at(-1), null);
+  voice.follow("b", "Draft.", false);
+  assert.equal(captions.at(-1), null);
+});
+
+test("only standalone narration requests control playback", () => {
+  assert.equal(narrationCommand("Pause."), "pause");
+  assert.equal(narrationCommand("Continue where you left off."), "resume");
+  assert.equal(narrationCommand("Repeat that last part."), "repeat");
+  assert.equal(narrationCommand("Explain that more slowly, please."), "slower");
+  assert.equal(narrationCommand("Wait, why does this step fail?"), undefined);
+  assert.equal(narrationCommand("Repeat the deployment on dev"), undefined);
+});

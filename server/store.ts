@@ -4,6 +4,7 @@ import path from "node:path";
 import { data } from "./config";
 import { hash } from "./git";
 import type { Lesson } from "../shared/types";
+import { isSavedRecap } from "./recap";
 const file = path.join(data, "lessons.sqlite");
 const db = new DatabaseSync(file);
 chmodSync(file, 0o600);
@@ -94,7 +95,16 @@ export function restoreBeforeAnswer(l: Lesson, id: string) {
   const { model, board, card, state, transfer } = JSON.parse(String(row.state));
   l.model = model;
   l.board = board;
-  l.card = card;
+  // A revision rolls back generated feedback, never the learner's saved edits.
+  // Keep versions monotonic even when restoring a much older answer basis.
+  const version = l.card.version + 1;
+  if (isSavedRecap(l.card) && (!l.card.history || l.card.history[0]?.version !== card.history?.[0]?.version)) {
+    l.card.checks = card.checks;
+    delete l.card.suggestion;
+  } else {
+    l.card = card;
+  }
+  l.card.version = version;
   l.state = state;
   l.metrics.transfer = transfer;
 }

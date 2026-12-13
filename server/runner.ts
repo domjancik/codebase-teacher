@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { config, root, worker, type Provider } from "./config";
 import { command, CommandError } from "./process";
+import { streamCodex, disabledFeatures } from "./codex-stream";
 import { hash } from "./git";
 const refs = z.array(z.string());
 export const claimSchema = z
@@ -10,6 +11,7 @@ export const claimSchema = z
     text: z.string(),
     kind: z.enum([
       "implemented",
+      "tested",
       "intended",
       "observed",
       "inferred",
@@ -81,7 +83,7 @@ export function jsonSchema(schema: z.ZodType) {
   const { $schema, ...body } = z.toJSONSchema(schema);
   return body;
 }
-export function codexArgs(schema: object, conversational = false) {
+export function codexArgs(schema: object) {
   const schemaFile = path.join(worker, hash(JSON.stringify(schema)) + ".json");
   writeFileSync(schemaFile, JSON.stringify(schema), { mode: 0o600 });
   return [
@@ -89,7 +91,9 @@ export function codexArgs(schema: object, conversational = false) {
     "--ignore-user-config",
     "--ignore-rules",
     "--ephemeral",
-    ...(conversational ? ["-c", 'model_reasoning_effort="low"'] : []),
+    "--model", config.runner.codexModel,
+    "-c", "model_reasoning_effort=" + JSON.stringify(config.runner.codexEffort),
+    ...(config.runner.codexSpeed === "fast" ? ["-c", 'service_tier="fast"'] : []),
     "--skip-git-repo-check",
     "--sandbox",
     "read-only",
@@ -97,16 +101,7 @@ export function codexArgs(schema: object, conversational = false) {
     'approval_policy="never"',
     "-c",
     'web_search="disabled"',
-    ...[
-      "shell_tool",
-      "unified_exec",
-      "plugins",
-      "apps",
-      "hooks",
-      "multi_agent",
-      "skill_search",
-      "skill_mcp_dependency_install",
-    ].flatMap((f) => ["--disable", f]),
+    ...disabledFeatures,
     "--json",
     "--output-schema",
     schemaFile,
@@ -152,7 +147,7 @@ export type RunEvent =
   | { type: "failed"; reason: string };
 export interface TeachingRunner {
   run(
-    request: { prompt: string; diagram?: boolean; coaching?: boolean; steering?: boolean },
+    request: { prompt: string; diagram?: boolean; coaching?: boolean; steering?: boolean; onDelta?: (delta: string) => void },
     signal: AbortSignal,
   ): AsyncGenerator<RunEvent>;
 }
@@ -161,15 +156,37 @@ export function runner(
   bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
 ): TeachingRunner {
   return {
-    async *run({ prompt, diagram, coaching, steering }, signal) {
+    async *run({ prompt, diagram, coaching, steering, onDelta }, signal) {
       yield { type: "started" };
       try {
         const baseSchema = diagram ? diagramOutput : coaching ? coachingOutput : output;
         const resultSchema = steering ? baseSchema.extend(steeringFields) : baseSchema;
         const schema = jsonSchema(resultSchema);
+        // Place teaching intent and feedback before claims so each streamed
+        // block can be checked against its mode before displaying it.
+        if (onDelta && "properties" in schema) {
+          const props = schema.properties!;
+          const order = ["learnerIntent", "coachingMove", "assessments", "claims"];
+          schema.properties = Object.fromEntries([...order, ...Object.keys(props)]
+            .filter(name => Object.hasOwn(props, name)).map(name => [name, props[name]]));
+        }
+        if (p === "codex" && onDelta && bin === "codex") {
+          let received = false;
+          try {
+            const result = await streamCodex(bin, skill + "\n\n" + prompt, schema, signal, delta => {
+              received = true;
+              onDelta(delta);
+            });
+            yield {type:"completed", value: resultSchema.parse(result)};
+            return;
+          } catch (error) {
+            // Older installations can still run the isolated exec adapter.
+            if (signal.aborted || received || error instanceof CommandError) throw error;
+          }
+        }
         const args =
           p === "codex"
-            ? codexArgs(schema, coaching)
+            ? codexArgs(schema)
             : [
                 "-p",
                 "--restricted",

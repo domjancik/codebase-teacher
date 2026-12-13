@@ -2,7 +2,12 @@ import { memo, useEffect, useRef } from "react";
 import Markdown from "react-markdown";
 import { highlightSpeech } from "../shared/speech";
 
-export const TeacherReply = memo(function TeacherReply({ text, cue }: { text: string; cue?: number }) {
+export const TeacherReply = memo(function TeacherReply({ messageId, text, cue, onSeek }: {
+  messageId: string;
+  text: string;
+  cue?: number;
+  onSeek?: (messageId: string, index: number) => void;
+}) {
   const body = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const speaking = cue !== undefined;
@@ -27,9 +32,21 @@ export const TeacherReply = memo(function TeacherReply({ text, cue }: { text: st
     if (line.top < bounds.top || line.bottom > bounds.bottom)
       rail.scrollTop += line.top - bounds.top - 12;
   }, [cue]);
+  function seek(target: EventTarget) {
+    if (!onSeek || !(target instanceof Element) || target.closest("a")) return;
+    const index = target.closest<HTMLElement>("[data-sentence]")?.dataset.sentence;
+    if (index !== undefined) onSeek(messageId, Number(index));
+  }
   return (
-    <div className="teacherReply" ref={body}>
-      <Markdown rehypePlugins={cue === undefined ? [] : [[highlightSpeech, cue]]}
+    <div className="teacherReply" ref={body}
+      onClick={e => { if (window.getSelection()?.isCollapsed !== false) seek(e.target); }}
+      onKeyDown={e => {
+        if (!onSeek || !["Enter", " "].includes(e.key) || !(e.target instanceof Element) ||
+            !e.target.matches('[data-sentence][role="button"]')) return;
+        e.preventDefault();
+        seek(e.target);
+      }}>
+      <Markdown rehypePlugins={cue === undefined && !onSeek ? [] : [[highlightSpeech, cue, !!onSeek]]}
         components={{ img: ({alt}) => alt || null }}>{text}</Markdown>
     </div>
   );

@@ -26,17 +26,21 @@ Open **http://127.0.0.1:4317**. Development mode watches the client bundle and t
 
 Git reads come from commit objects. PR diffs start at the merge base. A deleted file’s diff links to its base-side lines. Missing objects require an operator fetch or different refs. **Check revision** compares the original selection with its current tip. **Switch to latest** opens a separate lesson. The original stays available in **Lesson history**.
 
+The teacher uses `runner.codexModel` (`gpt-6.2-astra`), `runner.codexEffort` (`low`) and `runner.codexSpeed` (`standard`). The `fast` option depends on account access and may cost more. Restart after editing the configuration. **Diagnostics** shows the settings and timing for retrieval, generation, validation, first text and first audio.
+
 ## Work through a lesson
 
 **Explain** opens with the source board and builds a sourced explanation. **Teach-back** opens with one question and conceals the reference board. When you give a correct partial answer, the teacher acknowledges what you covered and asks for the next step. **Align a feature** collects the intended change and compares it with the implementation. Paste a ticket or ADR URL to request organizational evidence. The teacher leaves disagreement open when it cannot verify the account.
 
 Steer the teacher by speaking or sending a message, even while it is responding. For example, “Stay on the PR build and give me one hint.” Say “for the rest of this lesson” to keep a preference across turns. You can change or clear it in the same conversation.
 
-Use the runner selector between turns or during research. A switch cancels the old turn. The application retains the transcript, revision and committed board. An invalid reply offers **Retry turn**. The teacher checks source IDs, revision and freshness before accepting a reply. A conflicting assessment also needs a matching quotation in pinned code, a test, or a diff.
+Use the runner selector between turns or during research. A switch cancels the old turn. The application retains the transcript, revision and committed board. An invalid reply offers **Retry turn**, which repeats the original action. A retried hint keeps the solution hidden. A retried preparation stays private. The teacher checks source IDs, revision and freshness before accepting a reply. A code correction requires a matching quotation from pinned implementation code, configuration or its diff. Tests establish what is asserted. On guide tracks, the teacher assesses the documented model and quotes the guide for corrections.
 
 Select a scene to inspect its evidence. **Pin scene** holds your place through new turns. **Follow teacher** resumes automatic navigation. Timelines support stepping, scrubbing and manual playback. An explanation can include a source-linked graph, an alternate scenario or a comparison of intent and implementation. Manual playback is independent of narration.
 
-**Lesson recap** lets you edit the agreed model and its open decisions before exporting a private JSON LessonCard. The export includes source anchors and checks for understanding. Raw learner responses and audio are excluded. Lessons using organizational sources stay local because the app cannot verify another viewer’s source permissions.
+Choose a diagram node to **Focus connections**, **Explain this node** or **Expand subsystem**. An expanded diagram links back to its parent. For diagrams spanning several workspaces, select a workspace to focus its first node. **View diagram** in the conversation reopens a previous graph.
+
+**Lesson recap** lets you edit the agreed model and its open decisions before exporting a private JSON LessonCard. After your first save, new findings appear as suggestions. Add them to the draft or dismiss them, then save. Saved versions retain their source anchors. The export includes source anchors and checks for understanding. Raw learner responses and audio are excluded. Lessons using organizational sources stay local because the app cannot verify another viewer’s source permissions.
 
 ## Connect Unblocked
 
@@ -54,9 +58,13 @@ On narrow screens, the microphone is beside the teacher above the **Conversation
 
 Set `OPENAI_API_KEY` in the server environment or the repository’s `.env`, then restart the server. The app sends browser microphone audio to GPT-Live over WebRTC. The local server negotiates the connection and attaches a control WebSocket. The long-lived key stays on the server and is removed from the environments of Git, CLI and MCP subprocesses.
 
-Connect the mic once during a lesson. Hands-free listening starts immediately. To interrupt, say “wait” or start your question. During playback, the teacher keeps speaking through microphone noise and brief acknowledgments like “mm-hmm.” After playback, one-word answers count as learner turns. The app groups GPT-Live transcript fragments using microphone activity, a pause and any client-delegation signal. When you finish, it submits one answer and reads the teacher’s accepted reply. Live captions show what the mic hears. You can type separately or use **Revise answer** to correct a submitted transcript. Turn off **Hands-free** for push-to-talk with the button or **Alt+Space**. Disconnect to stop microphone capture.
+Connect the mic once during a lesson. Hands-free listening starts immediately. To interrupt, say “wait” or start your question. During playback, the teacher keeps speaking through microphone noise and brief acknowledgments like “mm-hmm.” After playback, one-word answers count as learner turns. The app groups GPT-Live transcript fragments using microphone activity, a pause and any client-delegation signal. When you finish, it submits one answer and reads the teacher’s accepted reply. Live captions show what the mic hears. You can type separately or use **Revise answer** to correct a submitted transcript. Turn off **Hands-free** for push-to-talk with the button or **Alt+Space**. Release either shortcut key to mute. Leaving the window also mutes push-to-talk. Disconnect to stop microphone capture.
 
 With voice connected, the teacher briefly says “Looking into that” or “Let me check” when a reply takes more than a moment. You can interrupt the acknowledgment. Quick replies go straight to the answer.
+
+While connected, click a sentence to start there, use the narration controls to change speed, or say “pause”, “resume”, “repeat” or “slower”. Reconnecting in the same lesson can resume from the current sentence.
+
+For eligible Git-only replies, the default Codex CLI streams complete, source-checked claims as it writes the answer. The board and transcript commit when the full response passes validation. Private preparation, hints, skips, external evidence checks and runners using the final-result adapter wait for completion.
 
 GPT-Live receives microphone audio over WebRTC. Repository facts, assessments and board updates come from the selected teaching backend. After source validation, the browser streams the first spoken sentence and preloads the next during playback. The conversation highlights the sentence playing and shows it in captions. Interrupting clears the highlight and cancels queued audio. The app caches completed sentence clips for replay. Microphone audio is not recorded locally.
 
@@ -66,7 +74,7 @@ The transport and playback choices follow the [GPT-Live delegation guide](https:
 
 ## Local state and scope
 
-- `.teacher/lessons.sqlite` holds lessons, monotonically sequenced events’ committed state, private reference models, and cache manifests. The SSE channel signals a state change. On reconnect, the client reloads the latest committed snapshot.
+- `.teacher/lessons.sqlite` holds lessons, monotonically sequenced events’ committed state, private reference models, and cache manifests. The SSE channel signals a state change. The client retries interrupted snapshot reads and hides the lesson if access is denied.
 - `.teacher/blobs/` holds content-addressed scenes, initial reference results and approved speech clips. Scene keys include renderer and schema versions, parameters, source digests and scope. Unchanged dependencies can reuse a scene at another revision. Exact initial model hits also skip inference. Diagnostics shows hits, misses, time to first board and latest turn latency for the open lesson.
 - `TEACHER_DATA_DIR` changes the database, blob and worker directory. `TEACHER_CONFIG` selects an alternate local override file. Back up the entire data directory while the server is stopped to preserve the lessons.
 - Retrieval uses bounded excerpts. It prioritizes changed files, tests, entry points, and named symbols. For a large PR, ask about a specific path or symbol to narrow the evidence. A missing excerpt remains an open question.
@@ -77,7 +85,10 @@ The transport and playback choices follow the [GPT-Live delegation guide](https:
 ```sh
 npm run build
 npm test
+npm run smoke:ui
 ```
+
+`smoke:ui` uses Chrome with simulated audio and lesson responses to check shortcut release, draft protection, delayed runner changes, narration controls and reconnection.
 
 The credential-free suite creates disposable Git repositories, fake CLI transcripts and a real stdio MCP fixture. It exercises PR and fork selection, offline refs, missing objects, a moving head, deletion anchors, both subprocess formats, cancellation, late results, schema failures, twelve assessment scenarios, source access, export restrictions, origin checks, a second target, and reuse after revision changes.
 

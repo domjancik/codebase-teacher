@@ -4,7 +4,7 @@ const backchannels = [
 ];
 const backchannelPattern = new RegExp("\\b(?:" + backchannels.join("|") + ")\\b", "gu");
 const filler = /\b(?:okay|ok|yeah|yep|yes|right|sure|oh|ah+|uh+|um+|h+m+|m+h*m*|huh)\b/giu;
-const requestToPause = /^(?:stop|pause|wait|hold on|hang on|one sec(?:ond)?|go back|slow down|repeat|why|how)\b/iu;
+const requestToPause = /^(?:stop|pause|wait|hold on|hang on|one sec(?:ond)?|go back|slow down|slower|faster|repeat|why|how)\b/iu;
 
 function spokenWords(text: string) {
   return text.replace(/\[[^\]]*(?:\]|$)|\([^)]*(?:\)|$)/g, " ")

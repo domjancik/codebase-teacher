@@ -845,3 +845,52 @@ test("whole-reply narration streams every part of a long answer", async t => {
   assert.ok(inputs.every(part => part.length <= 4000 && Buffer.from(part).toString() === part));
   assert.equal(Buffer.concat(chunks).toString(), message.text);
 });
+
+test("a streamed claim is visible only after validation and disappears on cancellation", async () => {
+  const x = await newLesson(f.input, "Explain", "codex", "Developer");
+  const claim = { ...expected, text: 'The handler returns {"status": 202} after enqueue.' };
+  const visible = waitEvent(x.id, "partial");
+  const turn = startTurn(x.id, "", "explain", {
+    async *run({onDelta}, signal) {
+      const payload = JSON.stringify({assessments: [], claims: [claim, {...claim, evidence:["missing"]}]});
+      for (const char of payload) onDelta!(char);
+      await new Promise(resolve => signal.addEventListener("abort", resolve, {once: true}));
+      yield {type:"cancelled"};
+    },
+  });
+  await visible;
+  const state = publicState(load(x.id));
+  assert.equal(state.partial?.id, turn);
+  assert.equal(state.partial?.text, claim.text);
+  assert.ok(!state.messages.some(m => m.id === turn));
+  cancel(x.id);
+  assert.equal(publicState(load(x.id)).partial, undefined);
+});
+
+test("expanding a node preserves the old diagram and pins the selected evidence in the prompt", async () => {
+  const x = await newLesson(f.input, "Explain", "codex", "Developer");
+  const graph: Output = { ...out, question: "", scene:"graph", claims:[
+    {...expected, node:"Handler"},
+    {text:"The worker writes the job.", node:"Worker", kind:"implemented", evidence:[workerRef.id]},
+  ], edges:[{from:0,to:1,label:"queues"}]};
+  const original = validate(x, graph, "explain").board!;
+  addScene(x, original);
+  save(x);
+  const done = waitEvent(x.id, "completed");
+  startTurn(x.id, "Expand Handler", "explain", {
+    async *run({prompt,diagram}) {
+      const data = JSON.parse(prompt);
+      assert.equal(diagram,true);
+      assert.equal(data.focusNode.node,"Handler");
+      assert.equal(data.connectedNodes[0].to,"Worker");
+      assert.equal(data.evidence[0].id,ref.id);
+      yield {type:"completed",value:{...graph,edges:[{from:0,to:1,label:"enqueues for"}]}};
+    },
+  }, undefined, {scene:original.id,step:original.steps[0].id,expand:true});
+  await done;
+  const saved = load(x.id);
+  assert.equal(saved.board[0].parentId, original.id);
+  assert.notEqual(saved.board[0].id, original.id);
+  assert.ok(saved.board.some(s => s.id === original.id));
+  assert.equal(saved.messages.at(-1)?.sceneId, saved.board[0].id);
+});

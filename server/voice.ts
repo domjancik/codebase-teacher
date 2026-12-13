@@ -2,7 +2,7 @@ import WebSocket from "ws";
 import { speechCues } from "../shared/speech";
 import { randomUUID } from "node:crypto";
 import { load, asset, cachedBytes } from "./store";
-import { authorize, events } from "./lesson";
+import { authorize, events, publicState } from "./lesson";
 import type { Lesson } from "../shared/types";
 import { hash } from "./git";
 const pending = new Map<string, string>();
@@ -149,15 +149,17 @@ export async function speechAudio(l: Lesson, messageId: string, signal: AbortSig
   // The router checks freshness on every request. Force revalidation at the
   // start of each playback, as for the whole-message speech endpoint.
   if (cue === undefined || cue === 0 || connection?.approvedPlayback !== messageId) {
-    await authorize(l, true);
+    await authorize(l, true, signal);
     if (connection && cue !== undefined) connection.approvedPlayback = messageId;
   }
   signal.throwIfAborted();
-  const m = l.messages.find((m) => m.id === messageId && m.role === "teacher" && !m.superseded);
+  const live = cue !== undefined && l.active === messageId ? publicState(load(l.id)) : undefined;
+  const m = live?.partial?.id === messageId ? live.partial :
+    (live?.messages ?? l.messages).find(m => m.id === messageId && m.role === "teacher" && !m.superseded && !m.failure);
   if (!m || l.state === "error") throw Error("Approved speech unavailable.");
   const input = cue === undefined ? m.text : speechCues(m.text)[cue];
   if (!input) throw Error("Unknown speech segment.");
-  const sources = l.evidence.filter(e => m.evidence.includes(e.id)).map(e => [e.digest, e.scope]);
+  const sources = (live?.evidence ?? l.evidence).filter(e => m.evidence.includes(e.id)).map(e => [e.digest, e.scope]);
   const metadata = {
     revision: l.target.head, base: l.target.base, message: messageId, cue,
     renderer: "speech/v1", sources: m.evidence,

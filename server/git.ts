@@ -2,7 +2,8 @@ import { realpath, access } from "node:fs/promises";
 import path from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
-import { command } from "./process";
+import { gitSourceKind } from "../shared/evidence";
+import { command, commandBytes } from "./process";
 import type {
   EvidenceRef,
   LessonTarget,
@@ -12,21 +13,16 @@ import type {
 export const hash = (s: string | Buffer) =>
   createHash("sha256").update(s).digest("hex");
 const hex = /^[a-f0-9]{40,64}$/;
-export const git = (cwd: string, ...args: string[]) =>
-  command(
-    "git",
-    [
-      "--no-pager",
-      "--no-optional-locks",
-      "--literal-pathspecs",
-      "-c",
-      "core.fsmonitor=false",
-      "-C",
-      cwd,
-      ...args,
-    ],
-    { timeout: 12000, limit: args[0] === "ls-tree" ? 32_000_000 : 2_000_000 },
-  );
+const gitArgs = (cwd: string, ...args: string[]) => [
+  "--no-pager", "--no-optional-locks", "--literal-pathspecs",
+  "-c", "core.fsmonitor=false", "-C", cwd, ...args,
+];
+function runGit(cwd: string, args: string[], signal?: AbortSignal) {
+  return command("git", gitArgs(cwd, ...args), {
+    signal, timeout: 12000, limit: args[0] === "ls-tree" ? 32_000_000 : 2_000_000,
+  });
+}
+export const git = (cwd: string, ...args: string[]) => runGit(cwd, args);
 export function remoteId(s: string) {
   const clean = s.trim().replace(/^([^@/]+)@([^:]+):/, "ssh://$1@$2/");
   try {
@@ -41,21 +37,20 @@ export function remoteId(s: string) {
     return null;
   }
 }
-async function commit(cwd: string, ref: string) {
+async function commit(cwd: string, ref: string, signal?: AbortSignal) {
   if (ref.startsWith("-") || /[\0\r\n]/.test(ref))
     throw Error("Invalid Git ref.");
   try {
     const sha = (
-      await git(
-        cwd,
+      await runGit(cwd, [
         "rev-parse",
         "--verify",
         "--end-of-options",
         ref + "^{commit}",
-      )
+      ], signal)
     ).trim();
     if (hex.test(sha)) return sha;
-  } catch {}
+  } catch { signal?.throwIfAborted(); }
   throw Error(
     "Missing commit " + ref + ". Fetch it yourself or choose a local ref.",
   );
@@ -196,55 +191,117 @@ export const secret = (s: string) =>
   /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-)?[\w-]{18,}|gh[pousr]_[\w]{20,}|github_pat_[\w]{20,}|AKIA[A-Z\d]{16})|(?:api[_-]?key|password|access[_-]?token|client[_-]?secret)\s*[:=]\s*["'][^"'\s]{8,}["']/i.test(
     s,
   );
+type FileEntry = { blob: string; file: string };
+type Index = {
+  files: FileEntry[];
+  changed: Map<string, number>;
+  beforeOnly: Set<string>;
+  diffs: Map<string, string>;
+};
+const indexes = new Map<string, Index>();
+const blobs = new Map<string, string>();
+const maxBlobSize = 250_000;
+
+function treeRows(output: string): FileEntry[] {
+  return output.split("\0").flatMap(row => {
+    const match = row.match(/^100(?:644|755) blob ([0-9a-f]+)\t([^\r\n]+)$/);
+    return match && allowed.test(match[2]) && !excluded.test(match[2])
+      ? [{ blob: match[1], file: match[2] }] : [];
+  });
+}
+
+async function pinnedIndex(checkout: string, head: string, mergeBase: string | null,
+                           paths: string[], signal?: AbortSignal) {
+  const key = JSON.stringify([checkout, head, mergeBase, paths]);
+  const cached = indexes.get(key);
+  if (cached) {
+    indexes.delete(key);
+    indexes.set(key, cached);
+    return cached;
+  }
+  const [tree, stats] = await Promise.all([
+    runGit(checkout, ["ls-tree", "-rz", head, "--", ...paths], signal),
+    mergeBase ? runGit(checkout, [
+      "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+      "--numstat", "-z", mergeBase, head, "--", ...paths,
+    ], signal) : "",
+  ]);
+  const files = treeRows(tree);
+  const changed = new Map<string, number>();
+  for (const row of stats.split("\0")) {
+    const match = row.match(/^(\d+|-)\t(\d+|-)\t([^\r\n]+)$/);
+    if (match) changed.set(match[3], (Number(match[1]) || 0) + (Number(match[2]) || 0));
+  }
+  const beforeOnly = new Set<string>();
+  if (mergeBase) {
+    const existing = new Set(files.map(f => f.file));
+    const deleted = [...changed.keys()].filter(file =>
+      !existing.has(file) && allowed.test(file) && !excluded.test(file)).slice(0, 12);
+    if (deleted.length) {
+      const base = await runGit(checkout, ["ls-tree", "-z", mergeBase, "--", ...deleted], signal);
+      for (const entry of treeRows(base)) {
+        files.push(entry);
+        beforeOnly.add(entry.file);
+      }
+    }
+  }
+  const index: Index = { files, changed, beforeOnly, diffs: new Map() };
+  indexes.set(key, index);
+  if (indexes.size > 6) indexes.delete(indexes.keys().next().value!);
+  return index;
+}
+
+// Bound the bytes before reading content. Parse the batch as bytes so Unicode,
+// binary files and embedded newlines cannot shift subsequent object boundaries.
+async function readBlobs(checkout: string, selected: FileEntry[], signal?: AbortSignal) {
+  const result = new Map<string, string>();
+  const missing: string[] = [];
+  for (const blob of new Set(selected.map(entry => entry.blob))) {
+    const text = blobs.get(checkout + "\0" + blob);
+    if (text === undefined) missing.push(blob);
+    else result.set(blob, text);
+  }
+  if (!missing.length) return result;
+  const sizes = await command("git", gitArgs(checkout, "cat-file", "--batch-check"), {
+    signal, input: missing.join("\n") + "\n", timeout: 12000,
+  });
+  const small = sizes.trimEnd().split("\n").flatMap((row, i) => {
+    const [id, type, size] = row.split(" ");
+    if (type !== "blob" || id !== missing[i]) throw Error("Missing pinned Git object.");
+    return Number(size) <= maxBlobSize ? [id] : [];
+  });
+  if (!small.length) return result;
+  const bytes = await commandBytes("git", gitArgs(checkout, "cat-file", "--batch"), {
+    signal, input: small.join("\n") + "\n", timeout: 12000, limit: small.length * (maxBlobSize + 256),
+  });
+  let offset = 0;
+  for (const blob of small) {
+    const boundary = bytes.indexOf(10, offset);
+    const [id, type, size] = bytes.toString("ascii", offset, boundary).split(" ");
+    const end = boundary + 1 + Number(size);
+    if (id !== blob || type !== "blob" || boundary < 0 || bytes[end] !== 10)
+      throw Error("Incomplete pinned Git object.");
+    const text = bytes.toString("utf8", boundary + 1, end);
+    offset = end + 1;
+    if (text.includes("\0") || secret(text)) continue;
+    result.set(blob, text);
+    blobs.set(checkout + "\0" + blob, text);
+    if (blobs.size > 96) blobs.delete(blobs.keys().next().value!);
+  }
+  return result;
+}
+
 export async function evidence(
   target: LessonTarget,
   query = "",
+  signal?: AbortSignal,
 ): Promise<EvidenceRef[]> {
+  signal?.throwIfAborted();
   const { checkout, head } = target;
   const guides = target.track?.source === "pinned-guides";
   const mergeBase = guides ? null : target.mergeBase;
   const paths = target.track?.paths ?? [];
-  const files = (await git(checkout, "ls-tree", "-rz", head, "--", ...paths))
-    .split("\0")
-    .flatMap((row) => {
-      const m = row.match(/^100(?:644|755) blob ([0-9a-f]+)\t([^\r\n]+)$/);
-      return m && allowed.test(m[2]) && !excluded.test(m[2])
-        ? [{ blob: m[1], file: m[2] }]
-        : [];
-    });
-  const changed = new Map<string, number>();
-  if (mergeBase) {
-    const stats = await git(
-      checkout, "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
-      "--numstat", "-z", mergeBase, head, "--", ...paths,
-    );
-    for (const row of stats.split("\0")) {
-      const match = row.match(/^(\d+|-)\t(\d+|-)\t([^\r\n]+)$/);
-      if (match)
-        changed.set(match[3], (Number(match[1]) || 0) + (Number(match[2]) || 0));
-    }
-  }
-  const beforeOnly = new Set<string>();
-  if (mergeBase) {
-    const existing = new Set(files.map((f) => f.file));
-    for (const file of changed.keys()) {
-      if (
-        !file ||
-        existing.has(file) ||
-        !allowed.test(file) ||
-        excluded.test(file)
-      )
-        continue;
-      const row = (
-        await git(checkout, "ls-tree", "-z", mergeBase, "--", file)
-      ).match(/^100(?:644|755) blob ([0-9a-f]+)\t/);
-      if (row) {
-        files.push({ blob: row[1], file });
-        beforeOnly.add(file);
-      }
-      if (beforeOnly.size >= 12) break;
-    }
-  }
+  const { files, changed, beforeOnly, diffs } = await pinnedIndex(checkout, head, mergeBase, paths, signal);
   const schemaQuery = /\b(schemas?|tables?|erds?|entity.relationship)\b/i.test(query);
   const terms = query
     .toLowerCase()
@@ -260,8 +317,7 @@ export async function evidence(
   const symbolFiles = new Set<string>();
   if (identifiers.length) {
     try {
-      const matches = await git(
-        checkout,
+      const matches = await runGit(checkout, [
         "grep",
         "-I",
         "-F",
@@ -271,11 +327,12 @@ export async function evidence(
         head,
         "--",
         ...paths,
-      );
+      ], signal);
       for (const match of matches.split("\0"))
         if (match.startsWith(head + ":"))
           symbolFiles.add(match.slice(head.length + 1));
     } catch {
+      signal?.throwIfAborted();
       /* No matches or the bounded search budget was exhausted. */
     }
   }
@@ -331,7 +388,8 @@ export async function evidence(
       freshness: "current",
     });
   }
-  const ranked = files.sort((a, b) => score(b.file) - score(a.file));
+  const ranked = files.map(entry => ({ ...entry, rank: score(entry.file) }))
+    .sort((a, b) => b.rank - a.rank);
   const overview = target.pr && !paths.length && changed.size > 12 && !query;
   let overviewFiles = ranked;
   if (overview) {
@@ -358,11 +416,11 @@ export async function evidence(
         .flat()
         .slice(0, 12)
     : overviewFiles.slice(0, 12);
+  const contents = await readBlobs(checkout, selected, signal);
   for (const { file, blob } of selected) {
-    const size = Number((await git(checkout, "cat-file", "-s", blob)).trim());
-    if (size > 250000) continue;
-    const full = await git(checkout, "cat-file", "blob", blob);
-    if (full.includes("\0") || secret(full)) continue;
+    signal?.throwIfAborted();
+    const full = contents.get(blob);
+    if (full === undefined) continue;
     const lines = full.replace(/\n$/, "").split("\n");
     if (guides) {
       const offsets = new Set([0]);
@@ -423,18 +481,14 @@ export async function evidence(
     }
     let start = 1;
     if (mergeBase && changed.has(file)) {
-      const diff = await git(
-        checkout,
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-renames",
-        "-U3",
-        mergeBase,
-        head,
-        "--",
-        file,
-      );
+      let diff = diffs.get(file);
+      if (diff === undefined) {
+        diff = await runGit(checkout, [
+          "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+          "-U3", mergeBase, head, "--", file,
+        ], signal);
+        if (!secret(diff) && diff.length < 100_000 && diffs.size < 32) diffs.set(file, diff);
+      }
       const hunks = diff.split(/(?=^@@ )/m).slice(1);
       for (const hunk of hunks.slice(0, 4)) {
         const m = hunk.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
@@ -473,7 +527,7 @@ export async function evidence(
     add(
       file,
       excerpt.join("\n").slice(0, 6500),
-      /test|spec/.test(file) ? "test" : "code",
+      gitSourceKind(file),
       start,
       start + excerpt.join("\n").slice(0, 6500).split("\n").length - 1,
       blob,
@@ -481,8 +535,10 @@ export async function evidence(
   }
   return result;
 }
-export async function verifyAccess(t: LessonTarget) {
+export async function verifyAccess(t: LessonTarget, signal?: AbortSignal) {
   await access(t.checkout);
-  await commit(t.checkout, t.head);
-  if (t.mergeBase) await commit(t.checkout, t.mergeBase);
+  await Promise.all([
+    commit(t.checkout, t.head, signal),
+    t.mergeBase ? commit(t.checkout, t.mergeBase, signal) : undefined,
+  ]);
 }

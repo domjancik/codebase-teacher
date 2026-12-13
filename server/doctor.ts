@@ -61,6 +61,9 @@ export async function diagnostics(
   }
   return {
     runners,
+    codexModel: config.runner.codexModel,
+    codexEffort: config.runner.codexEffort,
+    codexSpeed: config.runner.codexSpeed,
     unblocked,
     via:
       config.unblocked.via === "active"

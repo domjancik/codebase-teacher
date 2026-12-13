@@ -1,4 +1,7 @@
+import { claimStream } from "./partial";
+import { evidenceBasis } from "../shared/evidence";
 import { applyTrack } from "./catalog";
+import { updateRecap } from "./recap";
 import type { TrackSelection } from "../shared/types";
 import { boardScene } from "../shared/board-schema";
 import { EventEmitter } from "node:events";
@@ -13,7 +16,7 @@ import {
   type Output,
   type TeachingRunner,
 } from "./runner";
-import { contextQuery } from "./context";
+import { contextQuery, verifySources } from "./context";
 import {
   load,
   save,
@@ -24,7 +27,9 @@ import {
 } from "./store";
 import type {
   BoardScene,
+  DiagramFocus,
   Lesson,
+  LessonAction,
   Mode,
   Provider,
   TargetInput,
@@ -34,7 +39,19 @@ import type {
 } from "../shared/types";
 export const events = new EventEmitter();
 events.setMaxListeners(0);
-const jobs = new Map<string, { turn: string; controller: AbortController; phase: "retrieving" | "composing" }>();
+type LessonJob = {
+  turn: string;
+  controller: AbortController;
+  phase: "retrieving" | "composing";
+  partial?: Lesson["partial"];
+  sources?: EvidenceRef[];
+};
+const jobs = new Map<string, LessonJob>();
+
+export function activeReply(l: Lesson) {
+  const job = jobs.get(l.id);
+  return job && l.active === job.turn ? job.partial : undefined;
+}
 export function question(l: Lesson) {
   const { mode, track, pr, repo } = l.target;
   if (mode === "Align a feature") {
@@ -137,6 +154,7 @@ export async function newLesson(
       transfer: null,
     },
     card: {
+      edited: false,
       version: 1,
       recap: "",
       checks: [],
@@ -217,7 +235,8 @@ export function addScene(l: Lesson, scene: BoardScene) {
   });
   if (!l.view?.pinned)
     l.view = { scene: next.id, step: next.steps[0].id, pinned: false };
-  l.board = [next, ...l.board.filter((s) => s.id !== scene.id)].slice(0, 32);
+  const history = [next, ...l.board.filter(s => s.id !== scene.id)];
+  l.board = history.filter((s, i) => i < 32 || s.type === "graph" || s.id === l.view?.scene);
 }
 function goodSource(e: EvidenceRef, l: Lesson) {
   return (
@@ -229,7 +248,7 @@ function goodSource(e: EvidenceRef, l: Lesson) {
   );
 }
 const isDesignSource = (e: EvidenceRef) =>
-  e.kind === "context" || /\.md$/i.test(e.path);
+  evidenceBasis(e) === "documented";
 
 class MissingDesignSource extends Error {}
 
@@ -305,6 +324,9 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     throw Error("Clarify the answer before offering an explanation.");
   if (out.question.split("?").length > 2)
     throw Error("Ask one question at a time.");
+  const guideLesson = l.target.track?.source === "pinned-guides";
+  const correctionSource = (e: EvidenceRef) =>
+    e.kind !== "context" && evidenceBasis(e) === (guideLesson ? "documented" : "implemented");
   for (const c of out.claims) {
     const es = refs(c.evidence);
     if (c.kind === "intended" && !es.some(isDesignSource))
@@ -312,15 +334,16 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     if (c.kind !== "unresolved" && !es.length)
       throw Error("Claim needs a source.");
     if (
-      l.target.track?.source === "pinned-guides" &&
-      (c.kind === "implemented" || c.kind === "observed")
+      guideLesson && (c.kind === "implemented" || c.kind === "observed" || c.kind === "tested")
     )
       throw Error(
         "The guides establish documented behavior. Implementation or runtime claims need separate evidence.",
       );
-    if (c.kind === "implemented" && !es.some((e) => e.kind !== "context"))
+    if (c.kind === "implemented" && !es.some((e) => evidenceBasis(e) === "implemented"))
       throw Error("Implementation needs pinned Git evidence.");
-    if (c.kind === "observed" && !es.some((e) => e.observation))
+    if (c.kind === "tested" && !es.some((e) => evidenceBasis(e) === "tested"))
+      throw Error("Test claims need a pinned test or test diff.");
+    if (c.kind === "observed" && !es.some((e) => evidenceBasis(e) === "observed"))
       throw Error(
         "Observed behavior requires a source with environment and time window.",
       );
@@ -334,9 +357,12 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     const es = refs(a.evidence);
     if (a.status !== "not verifiable" && !es.length)
       throw Error("Assessment needs evidence.");
+    if (l.target.mode === "Teach-back" && ["supported", "incomplete"].includes(a.status) &&
+        !es.some(correctionSource))
+      throw Error(guideLesson ? "Assessment needs a pinned guide." : "Assessment needs pinned implementation evidence.");
     if (
       a.status === "conflicting" &&
-      (!es.some((e) => e.kind !== "context") ||
+      (!es.some(correctionSource) ||
         out.next === "clarify" ||
         out.claims.some((c) => c.kind === "unresolved"))
     )
@@ -353,7 +379,7 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     if (
       !a.quote.trim() ||
       !refs(a.evidence).some(
-        (e) => e.kind !== "context" && e.text.includes(a.quote.trim()),
+        (e) => correctionSource(e) && e.text.includes(a.quote.trim()),
       )
     )
       throw Error(
@@ -379,7 +405,7 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
     }));
   const ids = [...new Set(steps.flatMap((s) => s.evidence))],
     base = {
-      id: hash(out.scene + ids.join() + out.title).slice(0, 16),
+      id: hash(JSON.stringify([out.scene, out.title, steps, out.edges, out.scenarios])).slice(0, 24),
       title: out.title || "Execution path",
       evidence: ids,
       steps,
@@ -442,6 +468,7 @@ export function cancel(id: string) {
   job?.controller.abort();
   const old = l.active;
   l.active = null;
+  if (old) l.state = "interrupted";
   publish(l, "cancelled", old);
 }
 export function switchProvider(id: string, p: Provider) {
@@ -451,16 +478,22 @@ export function switchProvider(id: string, p: Provider) {
   publish(l, "provider");
   return l;
 }
-export type Action =
-  "answer" | "explain" | "hint" | "skip" | "research" | "retry" | "prepare";
+export type Action = LessonAction | "retry";
 export function startTurn(
   id: string,
   text: string,
-  action: Action,
+  requestedAction: Action,
   adapter?: TeachingRunner,
   revises?: string,
+  focus?: DiagramFocus,
 ) {
   if (secret(text)) throw Error("Remove the credential from this message.");
+  if (focus) {
+    const scene = load(id).board.find(s => s.id === focus?.scene);
+    if (requestedAction !== "explain" || scene?.type !== "graph" ||
+        !scene.steps.some(step => step.id === focus?.step)) throw Error("Choose an existing diagram node.");
+  }
+  if (requestedAction === "retry" && (revises || text)) throw Error("Retry uses the original request.");
   if (revises) {
     const old = load(id)
       .messages.filter((m) => m.role === "learner" && !m.superseded)
@@ -472,6 +505,26 @@ export function startTurn(
   const l = load(id),
     turn = randomUUID(),
     controller = new AbortController();
+  const retry = requestedAction === "retry";
+  let action: LessonAction;
+  if (retry) {
+    if (l.state === "error" && l.messages.at(-1)?.failure) l.messages.pop();
+    if (l.pendingTurn) {
+      action = l.pendingTurn.action;
+      focus = l.pendingTurn.focus;
+      text = l.pendingTurn.text;
+      l.state = l.pendingTurn.previousState;
+    } else {
+      // Older sessions may have only the unanswered learner message.
+      const last = l.messages.filter(m => m.role === "learner" && !m.superseded).at(-1);
+      action = last ? "answer" : l.target.mode === "Explain" ? "explain" : "prepare";
+      text = last?.text ?? "";
+      l.state = "listening";
+    }
+  } else {
+    action = requestedAction;
+    if (l.pendingTurn) l.state = l.pendingTurn.previousState;
+  }
   jobs.set(id, { turn, controller, phase: "retrieving" });
   l.active = turn;
   if (revises) {
@@ -479,34 +532,35 @@ export function startTurn(
     for (const m of l.messages.slice(index)) m.superseded = true;
     restoreBeforeAnswer(l, revises);
   }
-  if (text) {
+  if (text && !retry) {
     const answerId = randomUUID();
-    if (action === "answer") beforeAnswer(l, answerId);
+    if (action === "answer" || focus) beforeAnswer(l, answerId);
     msg(l, "learner", text, [], answerId);
   }
 
+  l.pendingTurn = { action, text, previousState: l.state, ...(focus && {focus}) };
   publish(l, "started");
   const valid = () => jobs.get(id)?.turn === turn && !controller.signal.aborted;
   const started = Date.now();
   const task = async () => {
     try {
-      await verifyAccess(l.target);
+      await verifyAccess(l.target, controller.signal);
       if (!valid()) return;
       const privatePass = action === "prepare";
       const standingDirections = l.messages.filter(
         (m) => !m.superseded && m.updatedDirections !== undefined,
       ).at(-1)?.updatedDirections || "";
       const history = l.messages
-        .filter((m) => !m.superseded)
+        .filter((m) => !m.superseded && !m.failure)
         .slice(-16)
         .map(({ role, text }) => ({ role, text }));
       const lastLearnerText = history.filter((m) => m.role === "learner").at(-1)?.text || "";
       const gitQuery = text || lastLearnerText || l.target.track?.description || "";
-      const utterance = text || (action === "retry" ? lastLearnerText : "");
-      const steering = !!utterance && ["answer", "retry"].includes(action);
+      const utterance = text;
+      const steering = !!utterance && action === "answer";
       const declineDiagram =
         /\b(?:no|skip|drop|avoid|without|stop|don['’]t (?:draw|make|show)(?: me)?)(?: the| a| any)? (?:diagrams?|flowcharts?|graphs?)\b/i.test(utterance);
-      const diagram = !declineDiagram && !privatePass && ["explain", "answer", "retry"].includes(action) &&
+      const diagram = focus ? focus.expand : !declineDiagram && !privatePass && ["explain", "answer"].includes(action) &&
         /\b(diagrams?|flowcharts?|erds?|visuali[sz]e|draw|sketch)\b/i.test(utterance);
       const query = gitQuery || "Walk through this change.";
       const link = query
@@ -531,47 +585,31 @@ export function startTurn(
       let diagramSources: EvidenceRef[] = [];
       const refocus = steering && /\b(?:focus on|stay (?:with|on)|go back to|switch to|zoom in on|walk me through)\b/i.test(utterance);
       if (guides || seekContext || needsGit || diagram || refocus) {
-        const fresh = await evidence(l.target, gitQuery);
+        const reads: Promise<EvidenceRef[]>[] = [];
+        if (seekContext) {
+          const subject = query + " Repository " + l.target.repo +
+            (l.target.track ? " · " + l.target.track.title : "");
+          reads.push(contextQuery(l.provider, subject, knownUrl, controller.signal));
+          if (l.target.pr && (action === "research" || l.target.mode === "Align a feature"))
+            reads.push(contextQuery(l.provider, query + " What decisions apply to " + l.target.pr + "?",
+              null, controller.signal));
+        }
+        const [fresh, responses] = await Promise.all([
+          gitQuery || diagram ? evidence(l.target, gitQuery, controller.signal) : [],
+          Promise.allSettled(reads),
+        ]);
         if (!valid()) return;
         if (diagram) diagramSources = fresh;
-        const freshIds = new Set(fresh.map((e) => e.id));
-        l.evidence = [...l.evidence.filter((e) => !freshIds.has(e.id)), ...fresh];
-        if (seekContext)
-          try {
-            const context = await contextQuery(
-              l.provider,
-              query +
-                " Repository " +
-                l.target.repo +
-                (l.target.track ? " · " + l.target.track.title : ""),
-              knownUrl,
-              controller.signal,
-            );
-            if (
-              l.target.pr &&
-              (action === "research" || l.target.mode === "Align a feature")
-            )
-              context.push(
-                ...(await contextQuery(
-                  l.provider,
-                  query + " What decisions apply to " + l.target.pr + "?",
-                  null,
-                  controller.signal,
-                )),
-              );
-            if (!valid()) return;
-            l.evidence = Array.from(
-              new Map(
-                [...l.evidence, ...context].map((e) => [e.id, e]),
-              ).values(),
-            );
-            l.context = context.length
-              ? "Unblocked + Git"
-              : "Code only · no cited context";
-          } catch {
-            if (!valid()) return;
-            l.context = "Code only · Unblocked unavailable";
-          }
+        const context = responses.flatMap(r => r.status === "fulfilled" ? r.value : []);
+        const incoming = [...fresh, ...context];
+        const freshIds = new Set(incoming.map(e => e.id));
+        l.evidence = [...l.evidence.filter(e => !freshIds.has(e.id)),
+          ...new Map(incoming.map(e => [e.id, e])).values()];
+        if (seekContext) {
+          l.context = context.length ? "Unblocked + Git"
+            : responses.some(r => r.status === "rejected") ? "Code only · Unblocked unavailable"
+            : "Code only · no cited context";
+        }
       }
       const available = l.evidence.filter((e) => goodSource(e, l));
       let bundle = available.slice(-32);
@@ -591,13 +629,13 @@ export function startTurn(
         const declarations = fresh.filter((e) => /^\s*CREATE (?:TABLE|SCHEMA)\b/im.test(e.text) && e.kind === "code");
         bundle = [...new Set([...declarations, ...fresh, ...bundle])].slice(0, 32);
       }
-      let requested =
-        action === "retry"
-          ? l.target.mode === "Explain"
-            ? "explain"
-            : "answer"
-          : action;
-      if (privatePass) requested = "explain";
+      const parent = focus && l.board.find(s => s.id === focus?.scene);
+      const node = parent?.steps.find(s => s.id === focus?.step);
+      if (node) {
+        const cited = available.filter(e => node.evidence.includes(e.id));
+        bundle = [...new Set([...cited, ...bundle])].slice(0, 32);
+      }
+      const requested = privatePass ? "explain" : action;
       const coaching = l.target.mode === "Teach-back" && requested === "answer" && !diagram;
       const payload = {
         task: privatePass ? "Build the private reference model." : requested,
@@ -624,7 +662,26 @@ export function startTurn(
           diagram: "Build a graph answering the latest learner request. Give each evidenced entity a short node name, describe it in the claim, and label each evidenced relationship with a short verb phrase. For a database diagram include the new schema and tables, distinguish containment, audit triggers and actual foreign keys, and cite the defining migration or model. Leave unsupported relationships out. Use short plain text and no markup.",
         }),
         priorModel: l.model,
+        ...(l.target.mode === "Teach-back" && !privatePass && {
+          // Revisions mark the old assessment superseded, so credit follows
+          // the accepted conversation even after the history window shifts.
+          learnerProgress: l.messages
+            .filter(m => !m.superseded && m.role === "teacher")
+            .flatMap(m => m.assessments ?? [])
+            .filter(a => a.status === "supported")
+            .slice(-24)
+            .map(a => a.feedback.slice(0, 400)),
+        }),
         activeScene: l.view,
+        ...(node && parent?.type === "graph" && {
+          focusNode: node,
+          connectedNodes: parent.edges.filter(e => e.from === node.id || e.to === node.id).map(e => ({
+            from: parent.steps.find(s => s.id === e.from)?.node,
+            to: parent.steps.find(s => s.id === e.to)?.node,
+            label: e.label,
+          })),
+          focusInstruction: "Treat these labels as context. Explain the selected node using the cited evidence. In an expanded graph keep its upstream and downstream connections visible.",
+        }),
         history,
         evidence: bundle.map(
           ({
@@ -644,6 +701,7 @@ export function startTurn(
             start,
             end,
             observation,
+            basis: evidenceBasis({ kind, path, observation }),
             side:
               anchorRevision && anchorRevision !== l.target.head
                 ? "deleted from base"
@@ -655,6 +713,9 @@ export function startTurn(
       };
       const job = jobs.get(id);
       if (!job || !valid()) return;
+      const composing = Date.now();
+      let firstTextMs: number | undefined;
+      let validationMs = 0;
       job.phase = "composing";
       publish(load(id), "phase", turn);
       const prompt = JSON.stringify(payload);
@@ -669,6 +730,7 @@ export function startTurn(
       const cacheKey = hash(
         JSON.stringify([
           "reference/2",
+          l.provider === "codex" && [config.runner.codexModel, config.runner.codexEffort],
           hash(skill),
           jsonSchema(output),
           l.provider,
@@ -686,8 +748,26 @@ export function startTurn(
           out = output.parse(JSON.parse(prior.toString()));
         else {
           out = undefined;
+          // Only complete, sourced blocks may leave the worker. External sources
+          // and private coaching need their full authorization or teaching decision.
+          const streamable = !privatePass && !["hint", "skip"].includes(action)
+            && !bundle.some(e => e.kind === "context");
+          const onDelta = streamable ? claimStream(steering, coaching, draft => {
+            if (!valid() || draft.claims.some(c => !c.evidence.length)) return;
+            const ids = [...new Set([...draft.assessments, ...draft.claims].flatMap(c => c.evidence))];
+            if (ids.some(id => !bundle.some(e => e.id === id))) return;
+            let block: TeacherTurn;
+            try {
+              block = validate(l, draft, draft.learnerIntent === "direction" ? "steer" : requested);
+            } catch { return; }
+            if (job.partial && !block.reply.startsWith(job.partial.text + "\n\n")) return;
+            firstTextMs ??= Date.now() - started;
+            job.sources = bundle.filter(e => ids.includes(e.id));
+            job.partial = {id: turn, role:"teacher", time: Date.now(), text: block.reply, evidence:ids};
+            publish(load(id), "partial", turn);
+          }) : undefined;
           for await (const event of (adapter ?? runner(l.provider)).run(
-            { prompt: request, diagram, coaching, steering },
+            { prompt: request, diagram, coaching, steering, onDelta },
             controller.signal,
           )) {
             if (!valid()) return;
@@ -697,7 +777,8 @@ export function startTurn(
         }
         if (!valid()) return;
         if (!out) throw Error("The teacher stopped before replying. Retry this turn.");
-        await authorize(l, l.evidence.some((e) => e.kind === "context"));
+        const checking = Date.now();
+        await authorize(l, l.evidence.some((e) => e.kind === "context"), controller.signal);
         if (!valid()) return;
         try {
           directionOnly = steering && (out.learnerIntent === "direction" || out.learnerIntent === "hint only");
@@ -712,6 +793,7 @@ export function startTurn(
             out = continuationReply(out);
           }
           accepted = validate(l, out, directionOnly ? "steer" : requested);
+          validationMs += Date.now() - checking;
           if (diagram && accepted.board?.type !== "graph")
             throw Error("The teacher could not build a diagram from the cited sources. Retry this turn.");
           break;
@@ -734,6 +816,9 @@ export function startTurn(
           });
         }
       }
+      if (job.partial && accepted.reply !== job.partial.text &&
+          !accepted.reply.startsWith(job.partial.text + "\n\n"))
+        throw Error("The final reply changed during narration. Retry this turn.");
       if (cacheable && !prior)
         asset(
           cacheKey,
@@ -751,7 +836,8 @@ export function startTurn(
       current.context = l.context;
       current.evidence = l.evidence;
       if (cacheable) current.metrics[prior ? "hits" : "misses"]++;
-      if (!invitingContinuation && !directionOnly) current.model = {
+      const keepReference = current.target.mode === "Teach-back" && !privatePass && current.model?.steps.length;
+      if (!keepReference && !invitingContinuation && !directionOnly && out.claims.length) current.model = {
         goal: out.goal,
         steps: out.claims,
         owners: out.owners,
@@ -759,7 +845,13 @@ export function startTurn(
         unknowns: out.unknowns,
       };
       if (!privatePass) {
-        if (accepted.board) addScene(current, accepted.board);
+        if (accepted.board) {
+          if (parent && accepted.board.id !== parent.id && accepted.board.type === "graph") {
+            accepted.board.parentId = parent.id;
+            accepted.board.id = hash(parent.id + accepted.board.id).slice(0, 24);
+          }
+          addScene(current, accepted.board);
+        }
         else if (!current.board.length && action === "explain")
           seedBoard(current);
         const ids = [
@@ -783,20 +875,17 @@ export function startTurn(
             ? "supported"
             : "open";
         current.state = accepted.next;
-        if (out.claims.length) {
-          current.card.recap = out.claims.map((c) => c.text).join("\n");
-          current.card.sources = [
-            ...new Set(out.claims.flatMap((c) => c.evidence)),
-          ];
-          current.card.version++;
-        }
-        if (!directionOnly) current.card.decisions = [
-          ...new Set([...current.card.decisions, ...out.unknowns]),
-        ].slice(-30);
-        if (out.question && !current.card.checks.includes(out.question))
-          current.card.checks.push(out.question);
+        const coachingOnly = directionOnly || invitingContinuation || action === "hint" || action === "skip";
+        updateRecap(current.card, out.claims, coachingOnly ? [] : out.unknowns, out.question);
       }
+      delete current.pendingTurn;
       current.metrics.turnMs = Date.now() - started;
+      if (!privatePass) current.metrics.timing = {
+        retrievalMs: composing - started,
+        generationMs: Date.now() - composing - validationMs,
+        validationMs,
+        firstTextMs: firstTextMs ?? current.metrics.turnMs,
+      };
       current.active = null;
       publish(current, "completed", turn);
     } catch (e) {
@@ -809,6 +898,7 @@ export function startTurn(
           "teacher",
           e instanceof Error ? e.message : "Turn failed.",
         );
+        current.messages.at(-1)!.failure = true;
         publish(current, "failed", turn);
       }
     } finally {
@@ -836,63 +926,76 @@ export async function refresh(id: string) {
 }
 export function publicState(l: Lesson) {
   const hidden = l.target.mode !== "Explain" && !l.board.length;
-  const { model, ...state } = l;
+  const { model, pendingTurn, ...state } = l;
   const job = jobs.get(l.id);
   return {
     ...state,
+    partial: activeReply(l),
     phase: job && l.active === job.turn ? job.phase : null,
-    evidence: hidden ? [] : l.evidence,
+    evidence: activeReply(l)
+      ? [...new Map([...(hidden ? [] : l.evidence), ...(job?.sources ?? [])].map(e => [e.id, e])).values()]
+      : hidden ? [] : l.evidence,
     card: hidden
-      ? { ...l.card, recap: "", sources: [], decisions: [] }
+      ? {
+          ...l.card,
+          recap: l.card.edited ? l.card.recap : "",
+          decisions: l.card.edited ? l.card.decisions : [],
+          sources: [],
+          suggestion: undefined,
+        }
       : l.card,
   };
 }
-export async function authorize(l: Lesson, force = false) {
-  await verifyAccess(l.target);
-  const verified = new Map<string, string>();
-  const pending = l.evidence.filter(
-    (e) =>
-      e.kind === "context" &&
-      (force ||
-        e.freshness !== "current" ||
-        Date.now() - Date.parse(e.retrieved) >=
-          config.unblocked.ttlMinutes * 60000),
-  );
+export async function authorize(l: Lesson, force = false, signal = new AbortController().signal) {
+  signal.throwIfAborted();
+  await verifyAccess(l.target, signal);
+  const pending = l.evidence.filter(e => e.kind === "context" &&
+    (force || e.freshness !== "current" ||
+      !(Date.now() - Date.parse(e.retrieved) < config.unblocked.ttlMinutes * 60000)));
+  if (!pending.length) return;
+  const denied = "Unverified source access. Reconnect Unblocked or start a new code-only lesson.";
+  const groups = new Map<string, EvidenceRef[]>();
   for (const e of pending) {
-    const selected = e.scope.split(":")[1];
-    const retrieval =
-      selected === "codex" || selected === "claude" ? selected : l.provider;
-    let refreshed: EvidenceRef[];
-    try {
-      refreshed = await contextQuery(
-        retrieval,
-        "Verify source access",
-        e.url,
-        new AbortController().signal,
-      );
-    } catch {
-      throw Error(
-        "Unverified source access. Reconnect Unblocked or start a new code-only lesson.",
-      );
-    }
-    if (!refreshed.some((r) => r.scope === e.scope && r.url === e.url))
-      throw Error(
-        "Unverified source access. Reconnect Unblocked or start a new code-only lesson.",
-      );
-    if (!refreshed.some((r) => r.url === e.url && r.digest === e.digest))
-      throw Error(
-        "Stale external evidence. Start a new lesson to rebuild its evidence.",
-      );
-    verified.set(e.id, new Date().toISOString());
+    const group = groups.get(e.scope) ?? [];
+    group.push(e);
+    groups.set(e.scope, group);
   }
-  if (verified.size) {
-    const current = load(l.id);
-    for (const e of current.evidence) {
-      const time = verified.get(e.id);
-      if (time) e.retrieved = time;
+  for (const [scope, sources] of groups) {
+    const selected = scope.split(":")[1];
+    const provider = selected === "codex" || selected === "claude" ? selected : l.provider;
+    const urls = [...new Set(sources.map(e => {
+      if (!e.url) throw Error(denied);
+      return e.url;
+    }))].sort();
+    for (let i = 0; i < urls.length; i += 6) {
+      const batch = urls.slice(i, i + 6);
+      let refreshed: EvidenceRef[];
+      try {
+        refreshed = await verifySources(provider, scope, batch, signal);
+      } catch {
+        signal.throwIfAborted();
+        throw Error(denied);
+      }
+      for (const source of sources) {
+        if (!source.url || !batch.includes(source.url)) continue;
+        const matches = refreshed.filter(r => r.scope === scope && r.url === source.url);
+        if (!matches.length) throw Error(denied);
+        if (!matches.some(r => r.digest === source.digest))
+          throw Error("Stale external evidence. Start a new lesson to rebuild its evidence.");
+      }
     }
-    save(current);
   }
+  signal.throwIfAborted();
+  const verified = new Map(pending.map(e => [e.id, e]));
+  const now = new Date().toISOString();
+  for (const e of pending) e.retrieved = now;
+  const current = load(l.id);
+  for (const e of current.evidence) {
+    const source = verified.get(e.id);
+    if (source && source.scope === e.scope && source.digest === e.digest && source.url === e.url)
+      e.retrieved = now;
+  }
+  save(current);
 }
 export async function exportCard(l: Lesson) {
   await verifyAccess(l.target);

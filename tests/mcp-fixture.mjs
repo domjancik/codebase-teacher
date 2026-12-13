@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -47,18 +48,19 @@ app.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       isError: true,
       content: [{ type: "text", text: "Unexpected tool or arguments" }],
     };
+  const urls = params.arguments.urls ?? ["https://context.example/design"];
+  if (process.env.FIXTURE_QUERY_LOG)
+    appendFileSync(process.env.FIXTURE_QUERY_LOG, JSON.stringify(urls) + "\n");
   return {
     content: [
       {
         type: "text",
         text: JSON.stringify({
-          sources: [
-            {
-              url: "https://context.example/design",
-              title: "Delivery decision",
-              content: "Respond when enqueue succeeds.",
-            },
-          ],
+          sources: urls.map(url => ({
+            url,
+            title: "Delivery decision",
+            content: "Respond when enqueue succeeds.",
+          })),
         }),
       },
     ],

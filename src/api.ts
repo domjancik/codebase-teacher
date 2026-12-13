@@ -1,3 +1,12 @@
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+  get retryable() {
+    return this.status >= 500 || this.status === 408 || this.status === 429;
+  }
+}
+
 export async function request<T = any>(
   url: string,
   body?: unknown,
@@ -14,7 +23,7 @@ export async function request<T = any>(
   );
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
-    throw Error(e.error || "Request failed.");
+    throw new HttpError(r.status, e.error || "Request failed.");
   }
   return r.json();
 }

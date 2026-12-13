@@ -1,6 +1,7 @@
 import { z } from "zod";
 const ids = z.array(z.string());
 const common = {
+  parentId: z.string().optional(),
   id: z.string().min(1),
   title: z.string(),
   revision: z.string().regex(/^[a-f0-9]{40,64}$/),
@@ -18,6 +19,7 @@ const common = {
         kind: z
           .enum([
             "implemented",
+            "tested",
             "intended",
             "observed",
             "inferred",

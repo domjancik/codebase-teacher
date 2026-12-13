@@ -1,0 +1,301 @@
+import { chromium } from "@playwright/test";
+
+import assert from "node:assert/strict";
+const b = await chromium.launch({ channel: "chrome" }),
+  p = await b.newPage({ viewport: { width: 1350, height: 900 } });
+p.setDefaultTimeout(8000);
+const lesson = {
+  id: "alpha",
+  target: {
+    mode: "Teach-back",
+    repo: "test",
+    head: "abcdef123",
+    input: { headRef: "HEAD" },
+  },
+  messages: [
+    {
+      id: "opener",
+      role: "teacher",
+      text: "First **word**. Second question?",
+      evidence: [],
+    },
+  ],
+  card: { recap: "", decisions: [], version: 1 },
+  provider: "codex",
+  metrics: {},
+  context: "Code only",
+  state: "listening",
+  active: null,
+  seq: 1,
+  evidence: [],
+  board: [],
+};
+const events = [],
+  errors = [];
+let failure = 503,
+  delay = 0;
+let releaseProvider;
+const providerGate = new Promise((resolve) => {
+  releaseProvider = resolve;
+});
+const second = {
+  ...lesson,
+  id: "beta",
+  target: { ...lesson.target, repo: "another" },
+  messages: [{ ...lesson.messages[0], text: "Second lesson" }],
+};
+p.on("pageerror", (e) => errors.push(String(e)));
+await p.route("**/*", async (r) => {
+  const url = new URL(r.request().url()),
+    path = url.pathname;
+  if (!path.startsWith("/api/"))
+    return r.fulfill({ path: "dist" + (path === "/" ? "/index.html" : path) });
+  if (path === "/api/config")
+    return r.fulfill({
+      json: { voice: true, provider: "codex", target: { checkoutPath: null } },
+    });
+  if (path === "/api/catalog") return r.fulfill({ json: { repositories: [] } });
+  if (path === "/api/lessons")
+    return r.fulfill({
+      json: [
+        { id: "beta", repo: "another", head: "123456789", mode: "Teach-back" },
+      ],
+    });
+  if (path.endsWith("/provider")) {
+    await providerGate;
+    return r.fulfill({ json: { ...lesson, provider: "claude", seq: 100 } });
+  }
+  if (path.endsWith("/open"))
+    return r.fulfill({ json: path.includes("/beta/") ? second : lesson });
+
+  if (path.endsWith("/voice")) return r.fulfill({ json: { sdp: "answer" } });
+  if (path.endsWith("/turn")) {
+    events.push(r.request().postDataJSON());
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    return r.fulfill({ json: { turnId: "turn" } });
+  }
+  if (failure) {
+    const status = failure;
+    failure = 0;
+    return r.fulfill({ status, json: { error: "Simulated failure" } });
+  }
+  return r.fulfill({ json: lesson });
+});
+await p.addInitScript(() => {
+  localStorage.setItem("teacher.lesson", "alpha");
+  window.EventSource = class {
+    static OPEN = 1;
+    static CLOSED = 2;
+    readyState = 1;
+    constructor() {
+      window.sse = this;
+    }
+    close() {}
+  };
+  window.RTCPeerConnection = class {
+    iceGatheringState = "complete";
+    localDescription = { sdp: "ok" };
+    createDataChannel() {
+      return (window.channel = {});
+    }
+    addTrack() {}
+    createOffer() {}
+    setLocalDescription() {}
+    setRemoteDescription(s) {
+      this.remoteDescription = s;
+    }
+    close() {}
+  };
+  window.AudioContext = class {
+    createAnalyser() {
+      return {
+        getByteTimeDomainData(a) {
+          a.fill(128);
+        },
+      };
+    }
+    createMediaStreamSource() {
+      return { connect() {} };
+    }
+    close() {}
+  };
+  window.media = [];
+  window.Audio = class {
+    play() {
+      window.media.push(this.src);
+      window.nowAudio = this;
+      this.onplaying();
+      return Promise.resolve();
+    }
+    pause() {
+      this.onpause?.();
+    }
+    load() {}
+    removeAttribute() {}
+  };
+  navigator.mediaDevices.getUserMedia = async () => {
+    const a = (window.track = { enabled: true, stop() {} });
+    return { getTracks: () => [a], getAudioTracks: () => [a] };
+  };
+});
+const emit = (type = "snapshot") =>
+  p.evaluate((event) => window.sse.onmessage({ data: JSON.stringify(event) }), {
+    type,
+    turnId: lesson.active,
+    seq: lesson.seq,
+  });
+try {
+  await p.goto("http://127.0.0.1:49095");
+  await p.getByTitle("Connect microphone").waitFor();
+  const msg = p.getByLabel("Message to teacher");
+  await msg.fill("saved");
+  await emit();
+  await p.getByText("Reconnecting to the lesson…").waitFor();
+  await p.getByText("Reconnecting to the lesson…").waitFor({ state: "hidden" });
+  assert.equal(await msg.inputValue(), "saved");
+  await p.getByRole("button", { name: "Give me a hint" }).click();
+  await p.waitForTimeout(100);
+  assert.equal(await msg.inputValue(), "saved");
+  delay = 500;
+  await msg.press("Enter");
+  await msg.fill("new message");
+  await p.waitForTimeout(650);
+  assert.equal(await msg.inputValue(), "new message");
+  await p.getByTitle("Connect microphone").click();
+  await p.locator("mark.spokenCue").first().waitFor();
+  await p.getByTitle("Pause narration").click();
+  await p.getByTitle("Resume narration").click();
+  await p.locator('[data-sentence="1"]').first().click();
+  await p
+    .locator("mark.spokenCue")
+    .filter({ hasText: "Second question?" })
+    .waitFor();
+  await p.getByLabel("Narration speed").selectOption("0.75");
+  assert.equal(await p.evaluate(() => nowAudio.playbackRate), 0.75);
+  await p.getByLabel("Hands-free").uncheck();
+  await p.keyboard.down("Alt");
+  await p.keyboard.down("Space");
+  assert.equal(await p.evaluate(() => track.enabled), true);
+  await p.keyboard.up("Alt");
+  assert.equal(await p.evaluate(() => track.enabled), false);
+  await p.keyboard.up("Space");
+  await p.keyboard.down("Alt");
+  await p.keyboard.down("Space");
+  await p.evaluate(() => window.dispatchEvent(new Event("blur")));
+  assert.equal(await p.evaluate(() => track.enabled), false);
+  await p.keyboard.up("Alt");
+  await p.keyboard.up("Space");
+  await p.getByLabel("Hands-free").check();
+  // The opening question can finish before the reference model is ready.
+  lesson.active = "preparation";
+  lesson.seq++;
+  await emit("started");
+  await p.getByTitle("Pause narration").waitFor();
+  await p.locator(".conversation .thinking").waitFor();
+  await p.evaluate(() => nowAudio.onended());
+  const submitted = p.waitForRequest((r) => r.url().endsWith("/turn"));
+  await p.evaluate(() =>
+    channel.onmessage({
+      data: JSON.stringify({
+        delta: "Yes.",
+        type: "session.input_transcript.delta",
+        start_ms: 1,
+        end_ms: 9,
+      }),
+    }),
+  );
+  assert.equal((await submitted).postDataJSON().text, "Yes.");
+  assert.equal(await msg.inputValue(), "new message");
+  lesson.active = "turn";
+  lesson.seq++;
+  lesson.partial = {
+    id: "turn",
+    role: "teacher",
+    text: "Here is the beginning.",
+    evidence: [],
+  };
+  await emit("partial");
+  await p
+    .locator("mark.spokenCue")
+    .filter({ hasText: "Here is the beginning." })
+    .waitFor();
+  await p.evaluate(() => nowAudio.onended());
+  lesson.partial.text += "\n\nHere is the ending.";
+  lesson.seq++;
+  await emit("partial");
+  await p
+    .locator("mark.spokenCue")
+    .filter({ hasText: "Here is the ending." })
+    .waitFor();
+  lesson.messages.push(lesson.partial);
+  delete lesson.partial;
+  lesson.seq++;
+  lesson.active = null;
+  await emit("completed");
+  await p.waitForTimeout(150);
+  assert.equal(
+    await p.evaluate(
+      () => media.filter((s) => s.includes("/speech/turn/")).length,
+    ),
+    2,
+  );
+  await p.evaluate(() =>
+    channel.onmessage({
+      data: JSON.stringify({
+        delta: "Pause.",
+        type: "session.input_transcript.delta",
+        start_ms: 10,
+        end_ms: 300,
+      }),
+    }),
+  );
+  await p.getByTitle("Resume narration").waitFor();
+  await p.waitForTimeout(2100);
+  await p.evaluate(() =>
+    channel.onmessage({
+      data: JSON.stringify({
+        delta: "Continue where you left off.",
+        type: "session.input_transcript.delta",
+        start_ms: 2600,
+        end_ms: 3100,
+      }),
+    }),
+  );
+  await p.getByTitle("Pause narration").waitFor();
+  assert.equal(events.length, 3);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.waitForTimeout(250);
+  assert.equal(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  const switching = p.waitForRequest((r) => r.url().endsWith("/provider"));
+  await p.getByLabel("Runner", { exact: true }).selectOption("claude");
+  await switching;
+  await p.getByLabel("Lesson history").click();
+  await p.locator(".historyRow").first().click();
+  await p.getByText("Second lesson", { exact: true }).first().waitFor();
+  const switched = p.waitForResponse((r) => r.url().endsWith("/provider"));
+  releaseProvider();
+  await switched;
+  await p.waitForTimeout(100);
+  assert.equal(
+    await p.getByLabel("Runner", { exact: true }).inputValue(),
+    "codex",
+  );
+  assert.equal(
+    await p.evaluate(() => localStorage.getItem("teacher.lesson")),
+    "beta",
+  );
+  assert.equal(await p.locator(".message.teacher").count(), 1);
+  failure = 403;
+  await emit();
+  await p.getByText("Simulated failure").waitFor();
+  assert.equal(await p.locator(".message").count(), 0);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Chrome verified recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
+  );
+} finally {
+  await b.close();
+}

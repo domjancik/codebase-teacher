@@ -22,6 +22,13 @@ export async function command(
   args: string[],
   opt: Options = {},
 ): Promise<string> {
+  return (await commandBytes(bin, args, opt)).toString("utf8");
+}
+export async function commandBytes(
+  bin: string,
+  args: string[],
+  opt: Options = {},
+): Promise<Buffer> {
   opt.signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, {
@@ -88,7 +95,7 @@ export async function command(
           ),
         );
       }
-      resolve(Buffer.concat(out).toString("utf8"));
+      resolve(Buffer.concat(out));
     });
   });
 }

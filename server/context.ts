@@ -10,7 +10,7 @@ import type { EvidenceRef } from "../shared/types";
 export async function contextQuery(
   provider: Provider,
   query: string,
-  url: string | null,
+  url: string | string[] | null,
   signal: AbortSignal,
   smoke = false,
 ): Promise<EvidenceRef[]> {
@@ -23,10 +23,14 @@ export async function contextQuery(
   }) {
     const props = spec.inputSchema.properties ?? {},
       input: Record<string, unknown> = {};
-    if (url && props.urls)
-      input.urls =
-        (props.urls as { type?: string }).type === "array" ? [url] : url;
-    else if (!url && props.query) {
+    if (url && props.urls) {
+      const urls = Array.isArray(url) ? url : [url];
+      const schema = props.urls as { type?: string; maxItems?: number };
+      const capacity = schema.type === "array" ? schema.maxItems ?? urls.length : 1;
+      if (capacity < 1) throw Error("Invalid context URL schema.");
+      if (urls.length > capacity) throw new SplitRead(capacity);
+      input.urls = schema.type === "array" ? urls : urls[0];
+    } else if (!url && props.query) {
       input.query = query;
       if (props.effort) input.effort = smoke ? "low" : "medium";
     } else throw Error("Unknown read tool schema.");
@@ -161,6 +165,61 @@ export async function contextQuery(
           throw e; /* Unstructured responses have no verified source binding. */
       }
     }
+    if (Array.isArray(url)) return found.filter(item => item.url && url.includes(item.url));
     return found.slice(0, 6);
+  }
+}
+
+class SplitRead extends Error {
+  constructor(readonly capacity: number) { super("Split URL read"); }
+}
+
+async function readSources(provider: Provider, urls: string[], signal: AbortSignal) {
+  try {
+    return await contextQuery(provider, "Verify source access", urls, signal);
+  } catch (e) {
+    if (!(e instanceof SplitRead)) throw e;
+    const reads: Promise<EvidenceRef[]>[] = [];
+    for (let i = 0; i < urls.length; i += e.capacity)
+      reads.push(contextQuery(provider, "Verify source access", urls.slice(i, i + e.capacity), signal));
+    return (await Promise.all(reads)).flat();
+  }
+}
+
+type Verification = {
+  controller: AbortController;
+  result: Promise<EvidenceRef[]>;
+  consumers: number;
+};
+const verifying = new Map<string, Verification>();
+
+// Share only in-flight reads of the same scoped URLs. A cancelled lesson
+// releases its own waiter. The last waiter also closes the MCP transport.
+export async function verifySources(provider: Provider, scope: string, urls: string[], signal: AbortSignal) {
+  signal.throwIfAborted();
+  const key = JSON.stringify([provider, scope, urls]);
+  let read = verifying.get(key);
+  if (!read) {
+    const controller = new AbortController();
+    const result = readSources(provider, urls, controller.signal).finally(() => {
+      if (verifying.get(key)?.controller === controller) verifying.delete(key);
+    });
+    read = { controller, result, consumers: 0 };
+    verifying.set(key, read);
+  }
+  read.consumers++;
+  let onAbort: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([read.result, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort!);
+    if (!--read.consumers && verifying.get(key) === read) {
+      verifying.delete(key);
+      read.controller.abort();
+    }
   }
 }
