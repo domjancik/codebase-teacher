@@ -8,14 +8,15 @@ export function placeNote(
   obstacles: Rect[],
   width: number,
   height: number,
+  focus = { x: width / 2, y: height / 2 },
+  gap = 10,
 ) {
   const cx = (target.left + target.right) / 2,
     cy = (target.top + target.bottom) / 2;
   const right = bounds.right - width,
     bottom = bounds.bottom - height;
   if (right < bounds.left || bottom < bounds.top) return;
-  const gap = 10;
-  const xs = new Set([bounds.left, right, cx - width / 2]);
+  const xs = new Set([bounds.left, right, cx - focus.x]);
   for (const box of obstacles) {
     xs.add(box.left - width - gap);
     xs.add(box.right + gap);
@@ -28,8 +29,8 @@ export function placeNote(
     let start = bounds.top;
     const consider = (end: number) => {
       if (start > end) return;
-      const y = Math.max(start, Math.min(end, cy - height / 2));
-      const d = Math.hypot(x + width / 2 - cx, y + height / 2 - cy);
+      const y = Math.max(start, Math.min(end, cy - focus.y));
+      const d = Math.hypot(x + focus.x - cx, y + focus.y - cy);
       if (d < distance) {
         best = { x, y };
         distance = d;

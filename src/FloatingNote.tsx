@@ -73,29 +73,31 @@ export function FloatingNote({
         (r) => r.width && r.height && r.bottom > box.top && r.top < box.bottom,
       );
       if (row) lastTarget.current = row;
-      const home = {
-        left: bounds.left,
-        right: bounds.left,
-        top: bounds.bottom,
-        bottom: bounds.bottom,
-      };
-      const anchor = visiting && lastTarget.current ? lastTarget.current : home;
+      const pointed = visiting && lastTarget.current;
+      // Match the marker on tall rows, keeping the face slightly below it.
+      const markerY = pointed ? pointed.top + Math.min(36, pointed.height / 2) + 12 : 0;
+      const anchor = pointed
+        ? { ...bounds, left: pointed.left, right: pointed.right, top: markerY, bottom: markerY }
+        : bounds;
       const previous = el.getBoundingClientRect();
       const previousTransform = el.style.transform;
       const wasParked = el.hasAttribute("data-parked");
       el.removeAttribute("data-compact");
       el.removeAttribute("data-parked");
       el.removeAttribute("data-solo");
-      const fit = () =>
-        (el.hasAttribute("data-compact") || el.scrollHeight <= el.clientHeight + 1)
-          ? placeNote(
-              bounds,
-              anchor,
-              obstacles,
-              el.offsetWidth,
-              el.offsetHeight,
-            )
-          : undefined;
+      const fit = () => {
+        if (!el.hasAttribute("data-compact") && el.scrollHeight > el.clientHeight + 1) return;
+        // The caption can change width between sentences. Keep the robot
+        // anchored and use the entire overlay for collision checks.
+        const robot = el.querySelector<HTMLElement>(".floatingFigure");
+        const teacher = el.querySelector<HTMLElement>(".lessonTeacher");
+        const focus = robot && teacher && {
+          x: teacher.offsetLeft + robot.offsetLeft + robot.offsetWidth / 2,
+          y: teacher.offsetTop + robot.offsetTop + robot.offsetHeight / 2,
+        };
+        return placeNote(bounds, anchor, obstacles, el.offsetWidth, el.offsetHeight,
+          focus || undefined, pointed ? 5 : 10);
+      };
       let pos = fit();
       if (!pos && !visiting) {
         el.setAttribute("data-solo", "");
