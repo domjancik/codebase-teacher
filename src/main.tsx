@@ -1,3 +1,4 @@
+import { RecapOverview } from "./RecapOverview";
 import { RepositoryText } from "./RepositoryLinks";
 import { Conversation } from "./Conversation";
 import { usePointerReveal } from "./usePointerReveal";
@@ -114,6 +115,7 @@ function App() {
     [openScene, setOpenScene] = useState<{ id: string } | null>(null),
     [panel, setPanel] = useState<Panel>(null),
     [dialog, setDialog] = useState<any>(null),
+    [editingRecap, setEditingRecap] = useState(false),
     [recap, setRecap] = useState(""),
     [decisions, setDecisions] = useState(""),
     [proposal, setProposal] = useState<"accept" | "dismiss" | null>(null),
@@ -503,6 +505,7 @@ function App() {
       if (panelVersion.current === version) setDialog(next);
     }
     if (p === "recap" && lesson) {
+      setEditingRecap(false);
       setRecap(lesson.card.recap);
       setDecisions(lesson.card.decisions.join("\n"));
       setRV(lesson.card.version);
@@ -1208,7 +1211,7 @@ function App() {
           }}
         >
           <section
-            className="modal"
+            className={panel === "recap" ? "modal recapModal" : "modal"}
             role="dialog"
             aria-modal="true"
             aria-label={panel}
@@ -1319,7 +1322,14 @@ function App() {
               ))}
             {panel === "recap" && l && (
               <>
-                <details className="practice" open={practice.some(c=>c.due<=Date.now())}>
+                <div className="recapScroll" key={String(editingRecap)}>
+                {!editingRecap ? <div className="recapLayout">
+                  <RecapOverview lesson={l}/>
+                  <aside className="recapAside">
+                  <h3>Open decisions</h3>
+                  {l.card.decisions.length ? <ul>{l.card.decisions.map((d,i)=><li key={i}>{d}</li>)}</ul> : <p>No open decisions recorded.</p>}
+                  {l.card.suggestion && <button className="outline" onClick={()=>setEditingRecap(true)}>Review suggested additions</button>}
+                <details className="practice">
                   <summary>Learning memory · {practice.length} {practice.length===1?"topic":"topics"} · {practice.filter(c=>c.due<=Date.now()).length} due</summary>
                   <p>Private to this local profile. Review dates follow your answers. Forget removes the topic from future practice across this track.</p>
                   {!practice.length && <p>Explain a step in your own words to start building your review list.</p>}
@@ -1345,6 +1355,12 @@ function App() {
                     </div>
                   </article>)}
                 </details>
+                {!!l.card.checks?.length && <details className="reviewQuestions">
+                  <summary>Practice questions · {l.card.checks.length}</summary>
+                  <ol>{l.card.checks.map((q,i)=><li key={i}>{q}</li>)}</ol>
+                </details>}
+                  </aside>
+                </div> : <>
                 {l.card.suggestion && !proposal && (
                   <details open>
                     <summary>Suggested additions</summary>
@@ -1377,24 +1393,29 @@ function App() {
                   </section>)}
                 </details>}
                 <label>
-                  Agreed model
+                  Lesson notes
                   <textarea
                     value={recap}
                     onChange={(e) => setRecap(e.target.value)}
-                    rows={7}
+                    rows={15}
                   />
                 </label>
                 <label>
                   Open decisions and owners
                   <textarea
-                    rows={3}
+                    rows={6}
                     value={decisions}
                     onChange={(e) => setDecisions(e.target.value)}
                     placeholder="One open decision per line"
                   />
                 </label>
-                <div className="actions">
-                  <button
+                </>}
+                </div>
+                <div className="actions recapFooter">
+                  <button className={editingRecap ? "outline" : "primary"} onClick={()=>setEditingRecap(!editingRecap)}>
+                    {editingRecap ? "Overview" : "Edit notes"}
+                  </button>
+                  {editingRecap && <button
                     className="primary"
                     onClick={() =>
                       act(async () => {
@@ -1412,6 +1433,7 @@ function App() {
                         });
                         if (version === panelVersion.current) {
                           setRV(c.version);
+                          setEditingRecap(false);
                           setProposal(null);
                           setRestoreVersion(undefined);
                         }
@@ -1420,10 +1442,10 @@ function App() {
                   >
                     <Check size={15} />
                     Save edits
-                  </button>
+                  </button>}
                   <button
                     disabled={
-                      recap !== l.card.recap ||
+                      !!proposal || !!restoreVersion || recap !== l.card.recap ||
                       decisions !== l.card.decisions.join("\n")
                     }
                     onClick={() =>

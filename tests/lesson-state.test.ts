@@ -160,3 +160,37 @@ test("legacy notes, decision-only changes, dismissal and check-only changes are 
   assert.equal(card.version, 8);
   assert.equal(card.recap, "Legacy edit");
 });
+
+test("whole-lesson notes rebuild older topics, preserve sources and respect edits", async () => {
+  const lesson = structuredClone(initial);
+  lesson.target.mode = "Explain";
+  lesson.target.mergeBase = null;
+  lesson.target.track = {trackId:"application-shell",repositoryId:"dashboard",title:"App",description:"",paths:[]};
+  const base = {role:"teacher" as const, time:1, evidence:handler.evidence};
+  lesson.messages = [
+    {...base,id:"1",text:"First explanation.",startedTopics:["Dashboard boot"]},
+    {...base,id:"2",text:"Correct! The handler awaits enqueue.\n\nWhat happens next?",understoodTopic:"Dashboard boot"},
+    {...base,id:"3",text:"A superseded answer.",coveredTopics:["Dashboard boot"],superseded:true},
+    {...base,id:"4",text:"A different example.",evidence:worker.evidence,
+      coveredTopics:["Routing"],topicNotes:[{topic:"Routing",text:worker.text,sources:worker.evidence}]},
+  ];
+  lesson.card.recap = worker.text;
+  const card = publicState(lesson).card;
+  assert.match(card.recap,/Dashboard boot\nFirst explanation\.\n\nThe handler awaits enqueue\./);
+  assert.match(card.recap,/Routing\nThe worker awaits the write/);
+  assert.doesNotMatch(card.recap,/superseded|Correct|What happens/);
+  assert.deepEqual(card.sources,[...handler.evidence,...worker.evidence]);
+  const exported = await exportCard(lesson);
+  assert.equal(exported.recap,card.recap);
+  assert.equal(exported.sources.length,2);
+  assert.equal(lesson.card.recap,worker.text);
+  lesson.card.edited = true;
+  assert.equal(publicState(lesson).card.recap,worker.text);
+});
+
+test("untracked generated notes retain distinct claims and source anchors", () => {
+  const card = structuredClone(initial.card);
+  for (const claim of [handler,worker,handler]) updateRecap(card,[claim],[],"");
+  assert.equal(card.recap, handler.text+"\n"+worker.text);
+  assert.deepEqual(card.sources,[...handler.evidence,...worker.evidence]);
+});

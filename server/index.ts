@@ -5,7 +5,7 @@ import { forget } from "./store";
 import { randomUUID } from "node:crypto";
 import { speechCues } from "../shared/speech";
 import { catalog } from "./catalog";
-import { editRecap } from "./recap";
+import { editRecap, recapCard } from "./recap";
 import express from "express";
 import { pipeline } from "node:stream/promises";
 import { materialsFor,restorePositions,encodePositions } from "../shared/presentation";
@@ -312,6 +312,7 @@ router.post("/latest", async (_req, res) => {
 });
 router.post("/recap", (req, res) => {
   const l = load(res.locals.id);
+  l.card = recapCard(l);
   editRecap(l.card, req.body);
   publish(l, "recap");
   res.json(l.card);

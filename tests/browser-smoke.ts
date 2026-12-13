@@ -218,7 +218,8 @@ try {
   }
   await p.reload();
   await p.getByRole("button", { name: "Lesson recap" }).click();
-  await p.getByLabel("Agreed model").waitFor();
+  await p.getByRole("button", {name: "Edit notes"}).click();
+  await p.getByLabel("Lesson notes").waitFor();
   console.log("Resume and recap verified");
 } finally {
   await browser?.close();

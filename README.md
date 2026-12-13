@@ -88,7 +88,7 @@ Select a scene to inspect its evidence. **Pin scene** holds your place through n
 
 Choose a diagram node to **Focus connections**, **Explain this node** or **Expand subsystem**. An expanded diagram links back to its parent. For diagrams spanning several workspaces, select a workspace to focus its first node. **View diagram** in the conversation reopens a previous graph.
 
-**Lesson recap** lets you edit the agreed model and its open decisions before exporting a private JSON LessonCard. After your first save, new findings appear as suggestions. Add them to the draft or dismiss them, then save. Saved versions retain their source anchors. The export includes source anchors and checks for understanding. Raw learner responses and audio are excluded. Lessons using organizational sources stay local because the app cannot verify another viewer’s source permissions.
+**Lesson recap** groups takeaways by topic with expandable source links. The latest two distinct points per topic form the generated notes. Older lessons use the citations from each teacher reply. **Edit notes** lets you revise the text and open decisions before exporting a private JSON LessonCard. After your first save, new findings appear as suggestions. Add them to the draft or dismiss them, then save. Saved versions retain their source anchors. The export includes source anchors and checks for understanding. Raw learner responses and audio are excluded. Lessons using organizational sources stay local because the app cannot verify another viewer’s source permissions.
 
 ## Investigate a lesson claim
 

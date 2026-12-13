@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { Claim, LessonCard, RecapContent } from "../shared/types";
+import { topicNotes } from "../shared/recap";
+import type { Lesson, Claim, LessonCard, RecapContent } from "../shared/types";
 import { secret } from "./git";
 
 const recapEdit = z.object({
@@ -56,6 +57,19 @@ export function isSavedRecap(card: LessonCard) {
   );
 }
 
+// Project historical lessons on read. Saved text and its source set stay
+// together, including when the learner restores a previous version.
+export function recapCard(l: Lesson): LessonCard {
+  if (isSavedRecap(l.card)) return l.card;
+  const notes = topicNotes(l);
+  if (!notes.length) return l.card;
+  return {
+    ...l.card,
+    recap: notes.map(n => n.topic + "\n" + n.text).join("\n\n"),
+    sources: [...new Set(notes.flatMap(n => n.sources))],
+  };
+}
+
 function generatedFields(card: LessonCard) {
   return JSON.stringify([
     card.recap,
@@ -71,6 +85,7 @@ export function updateRecap(
   claims: Claim[],
   unknowns: string[],
   question: string,
+  generated?: LessonCard,
 ) {
   const before = generatedFields(card);
   card.edited = isSavedRecap(card);
@@ -99,9 +114,14 @@ export function updateRecap(
     if (proposal.recap || proposal.decisions.length) card.suggestion = proposal;
     else delete card.suggestion;
   } else {
-    if (claims.length) {
-      card.recap = claims.map((c) => c.text).join("\n");
-      card.sources = [...new Set(claims.flatMap((c) => c.evidence))];
+    if (generated && generated !== card) {
+      card.recap = generated.recap;
+      card.sources = generated.sources;
+    } else if (claims.length) {
+      const lines = new Set(card.recap.split("\n").filter(Boolean));
+      for (const claim of claims) lines.add(claim.text);
+      card.recap = [...lines].join("\n");
+      card.sources = [...new Set([...card.sources, ...claims.flatMap(c => c.evidence)])];
     }
     card.decisions = [...new Set([...card.decisions, ...unknowns])].slice(-30);
   }

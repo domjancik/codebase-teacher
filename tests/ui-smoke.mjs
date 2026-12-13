@@ -582,6 +582,17 @@ try {
   await p.goBack();
   await msg.waitFor();
   assert.equal(await p.locator(".celebration").count(),0);
+  await p.getByRole("button",{name:"Lesson recap"}).click();
+  const recapModal = p.getByRole("dialog",{name:"recap"});
+  await recapModal.locator(".recapOverview").waitFor();
+  assert.equal(await recapModal.locator(".recapOverview article").count(),8);
+  assert.ok(await recapModal.locator(".recapScroll").evaluate(el=>el.clientWidth===el.scrollWidth));
+  await recapModal.getByRole("button",{name:"Edit notes"}).click();
+  await recapModal.getByLabel("Lesson notes").fill("My draft");
+  await recapModal.getByRole("button",{name:"Overview"}).click();
+  await recapModal.getByRole("button",{name:"Edit notes"}).click();
+  assert.equal(await recapModal.getByLabel("Lesson notes").inputValue(),"My draft");
+  await recapModal.getByRole("button",{name:"Close"}).click();
   const switching = p.waitForRequest((r) => r.url().endsWith("/provider"));
   await p.getByRole("button", { name: "Lesson settings" }).click();
   await p.getByLabel("Runner", { exact: true }).selectOption("claude");

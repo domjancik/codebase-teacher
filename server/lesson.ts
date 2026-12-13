@@ -8,7 +8,7 @@ import { foundations } from "./foundations";
 import { claimStream } from "./partial";
 import { evidenceBasis } from "../shared/evidence";
 import { applyTrack } from "./catalog";
-import { updateRecap } from "./recap";
+import { recapCard, updateRecap } from "./recap";
 import type { TrackSelection } from "../shared/types";
 import { boardScene } from "../shared/board-schema";
 import { EventEmitter } from "node:events";
@@ -1145,6 +1145,12 @@ export function startTurn(
               out.demonstration?.result !== "missed") {
             reply.understoodTopic = check.topic;
           }
+          const points = [...coverage, out.introduced, reply.understoodTopic && check];
+          reply.topicNotes = points.flatMap(point => {
+            if (!point || !sourced(point)) return [];
+            const claim = out.claims[point.claim];
+            return [{topic: point.topic, text: claim.text, sources: claim.evidence}];
+          });
         }
         const finished = progress?.next && progress.topics.length === lessonProgress(current)?.count;
         if (finished) {
@@ -1175,7 +1181,7 @@ export function startTurn(
             : "open";
         current.state = accepted.next;
         const coachingOnly = directionOnly || invitingContinuation || action === "hint" || action === "skip";
-        if (!walk) updateRecap(current.card, out.claims, coachingOnly ? [] : out.unknowns, finished ? "" : out.question);
+        if (!walk) updateRecap(current.card, out.claims, coachingOnly ? [] : out.unknowns, finished ? "" : out.question, recapCard(current));
       }
       const attempt = !walk && steering && !directionOnly && !diagram
         ? recordAttempt(current, out, bundle, cards) : undefined;
@@ -1267,7 +1273,7 @@ export function publicState(l: Lesson) {
           sources: [],
           suggestion: undefined,
         }
-      : l.card,
+      : recapCard(l),
   };
 }
 export async function authorize(l: Lesson, force = false, signal = new AbortController().signal) {
@@ -1328,7 +1334,8 @@ export async function exportCard(l: Lesson) {
     throw Error(
       "This lesson uses restricted organizational sources. Its recap stays private.",
     );
-  const refs = l.card.sources
+  const card = recapCard(l);
+  const refs = card.sources
     .map((id) => l.evidence.find((e) => e.id === id))
     .filter((e) => !!e);
   return {
@@ -1336,7 +1343,7 @@ export async function exportCard(l: Lesson) {
     subject: l.target.repo,
     learningTrack: l.target.track,
     revision: l.target.head,
-    recap: l.card.recap,
+    recap: card.recap,
     checks: l.card.checks,
     openDecisions: l.card.decisions,
     shareStatus: "private",

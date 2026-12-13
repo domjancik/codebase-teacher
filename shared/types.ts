@@ -102,6 +102,7 @@ export type Message = {
   scenario?:number;
   spotlights?: {text:string;id:string}[];
   materials?: string[];
+  topicNotes?: import("./recap").TopicNote[];
   startedTopics?: string[];
   coveredTopics?: string[];
   understoodTopic?: string;
