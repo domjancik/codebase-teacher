@@ -115,6 +115,9 @@ function App() {
     [reaction, setReaction] = useState<TeacherState | null>(null),
     [minimised, setMinimised] = useState(false),
     [width, setWidth] = useState(30);
+  const [practice,setPractice]=useState<{
+    id:string; topic:string; skill:string; lastRecall:number; due:number; recalls:number; path:string; result:string; at:number;
+  }[]>([]);
   const current = useRef<Lesson | null>(null),
     voice = useRef<LessonVoice | null>(null),
     audioTimer = useRef<{ id: string; start: number } | null>(null),
@@ -172,7 +175,7 @@ function App() {
     localStorage.setItem("teacher.lesson", next.id);
     setSetup(false);
     setOpenScene(null);
-    setTab(next.target.mode === "Explain" ? "board" : "chat");
+    setTab(next.target.mode === "Explain" && !next.messages.at(-1)?.reviewId ? "board" : "chat");
     setPanel(null);
     setErr("");
     setRevises("");
@@ -216,6 +219,8 @@ function App() {
       received: (next, event) => {
         const previous = current.current;
         if (!reconcile(next, version)) return;
+        const latest = next.messages.at(-1);
+        if (latest?.reviewId && latest.id !== previous?.messages.at(-1)?.id) setTab("chat");
         const session = voice.current;
         if (!session) return;
         const partial = next.partial;
@@ -388,6 +393,10 @@ function App() {
       setRV(l.card.version);
       setProposal(null);
       setRestoreVersion(undefined);
+      setPractice([]);
+      const items = await request(path("practice"));
+      if (version === panelVersion.current && current.current?.id===l.id)
+        setPractice(Array.isArray(items) ? items : []);
     }
   }
   function target() {
@@ -684,6 +693,7 @@ function App() {
                       {m.role === "teacher" ? "Teacher" : "You"}
                     </span>
                     {m.superseded && <small>Superseded</small>}
+                    {m.reviewId && <small>Recall check</small>}
                     {m.role === "teacher" ? (
                       <TeacherReply concepts={l.concepts} messageId={m.id} text={m.text} cue={spokenCue?.messageId === m.id ? spokenCue.index : undefined}
                         onSeek={voiceStatus && voiceStatus !== "Connecting…" && !m.superseded && l.state !== "error"
@@ -1158,6 +1168,32 @@ function App() {
               ))}
             {panel === "recap" && l && (
               <>
+                <details className="practice" open={practice.some(c=>c.due<=Date.now())}>
+                  <summary>Learning memory · {practice.length} {practice.length===1?"topic":"topics"} · {practice.filter(c=>c.due<=Date.now()).length} due</summary>
+                  <p>Private to this local profile. Review dates follow your answers. Forget removes the topic from future practice across this track.</p>
+                  {!practice.length && <p>Explain a step in your own words to start building your review list.</p>}
+                  {practice.map(c=><article className="concept" key={c.id}>
+                    <h3>{c.topic}</h3>
+                    <details><summary>What I demonstrated</summary><p>{c.skill}</p></details>
+                    <p>Last demonstrated {new Date(c.lastRecall).toLocaleString()} · {c.recalls} successful {c.recalls===1?"recall":"recalls"}</p>
+                    {c.result==="missed" && <p>Needs practice since {new Date(c.at).toLocaleString()}</p>}
+                    <p>{c.due<=Date.now() ? "Review due" : "Next review"} · {new Date(c.due).toLocaleString()}</p>
+                    <small>{c.path}</small>
+                    <div className="actions">
+                      <button disabled={busy || l.state==="error"} onClick={()=>act(async()=>{
+                        const version=epoch.current;
+                        voice.current?.stopSpeech();
+                        await request(path("practice"),{action:"review",id:c.id});
+                        if (version===epoch.current) { setPanel(null); setTab("chat"); }
+                      })}>Review now</button>
+                      <button disabled={busy} onClick={()=>act(async()=>{
+                        const version=epoch.current;
+                        const items=await request(path("practice"),{action:"forget",id:c.id});
+                        if (version===epoch.current) setPractice(items);
+                      })}>Forget</button>
+                    </div>
+                  </article>)}
+                </details>
                 {l.card.suggestion && !proposal && (
                   <details open>
                     <summary>Suggested additions</summary>

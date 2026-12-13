@@ -1,3 +1,4 @@
+import { demonstration, type Demonstration } from "./memory";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { flowStop } from "../shared/flow";
@@ -69,12 +70,14 @@ const diagramOutput = output.extend({
 const coachingMove = z.enum(["invite continuation", "clarify", "correct", "give requested help", "check transfer"]);
 const coachingOutput = output.extend({ coachingMove });
 const steeringFields = {
+  demonstration: demonstration.nullable(),
   learnerIntent: z.enum(["answer or question", "direction", "hint only"]),
   // Null keeps the previous setting. An empty string clears it.
   updatedDirections: z.string().max(600).nullable(),
 };
 export type Output = Omit<z.infer<typeof output>, "claims" | "edges"> & {
   flow?: z.infer<typeof flowStop>[];
+  demonstration?: Demonstration | null;
   learnerIntent?: z.infer<typeof steeringFields.learnerIntent>;
   updatedDirections?: string | null;
   coachingMove?: z.infer<typeof coachingMove>;

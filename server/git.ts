@@ -296,6 +296,7 @@ export async function evidence(
   target: LessonTarget,
   query = "",
   signal?: AbortSignal,
+  practice: {source:string; path:string; start:number; end:number; digest:string}[] = [],
 ): Promise<EvidenceRef[]> {
   signal?.throwIfAborted();
   const { checkout, head } = target;
@@ -593,6 +594,19 @@ export async function evidence(
       start + excerpt.join("\n").slice(0, 6500).split("\n").length - 1,
       blob,
     );
+  }
+  // A deep dive may cite a range outside today's opening search. Restore it
+  // only from the same Git blob within the current track's pinned tree.
+  if (practice.length) {
+    const byPath = new Map(files.map(file => [file.file, file]));
+    const ranges = practice.filter(p => byPath.get(p.path)?.blob === p.digest &&
+      !beforeOnly.has(p.path) && !result.some(e => e.id === p.source)).slice(0, 24);
+    const extra = await readBlobs(checkout, ranges.map(p => byPath.get(p.path)!), signal);
+    for (const p of ranges) {
+      const text = extra.get(p.digest)?.split("\n").slice(p.start-1, p.end).join("\n").slice(0,6500);
+      if (text && !result.some(e=>e.id===p.source))
+        add(p.path, text, gitSourceKind(p.path), p.start, p.end, p.digest);
+    }
   }
   return result;
 }

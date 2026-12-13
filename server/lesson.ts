@@ -1,3 +1,4 @@
+import { memory, memoryScope, reviewRanges, learningContext, recordAttempt } from "./memory";
 import { architectureIntro, pacedReply, pacing } from "./pacing";
 import { foundations } from "./foundations";
 import { claimStream } from "./partial";
@@ -102,9 +103,10 @@ export function publish(
   l: Lesson,
   type: string,
   turn: string | null = l.active,
+  practice?: import("./store").PracticeChange,
 ) {
   l.seq++;
-  save(l);
+  save(l, practice);
   events.emit(l.id, {
     type,
     sessionId: l.id,
@@ -123,7 +125,7 @@ export async function newLesson(
   const started = Date.now(),
     target = await pin(input, mode, audience);
   if (selection) await applyTrack(target, selection);
-  const sources = await evidence(target);
+  const sources = await evidence(target, "", undefined, reviewRanges(target));
   const primaryGuide =
     target.track?.source === "pinned-guides"
       ? target.track.paths[0]
@@ -169,8 +171,16 @@ export async function newLesson(
       shareStatus: "private",
     },
   };
-  if (mode === "Explain") seedBoard(l);
-  else msg(l, "teacher", question(l));
+  const cards = mode === "Align a feature" ? [] : memory(l);
+  const due = cards.find(c=>c.ready);
+  if (mode === "Explain") {
+    if (!due) seedBoard(l);
+  } else {
+    msg(l, "teacher", due?.question ?? (cards.length
+      ? "Last time you covered " + cards[0].topic + ". What happens next in that flow?"
+      : question(l)));
+    if (due) l.messages.at(-1)!.reviewId=due.id;
+  }
   publish(l, "created");
   return l;
 }
@@ -548,7 +558,7 @@ export function startTurn(
   }
 
   l.pendingTurn = { action, text, previousState: l.state, ...(focus && {focus}) };
-  publish(l, "started");
+  publish(l, "started", turn, revises ? {remove:revises} : undefined);
   const valid = () => jobs.get(id)?.turn === turn && !controller.signal.aborted;
   const started = Date.now();
   const task = async () => {
@@ -656,7 +666,18 @@ export function startTurn(
       const guided = l.target.mode === "Explain" && !diagram && !privatePass &&
         ["answer","explain"].includes(action);
       const pace = pacing(l, text);
-      const intro = guided && !focus && !adapter && !standingDirections
+      const cards = privatePass || l.target.mode === "Align a feature" ? [] : memory(l);
+      const lastPrompt = l.messages.filter(m=>m.role==="teacher" && !m.superseded && !m.failure).at(-1);
+      const reviewing = cards.find(c=>lastPrompt?.reviewId===c.id || lastPrompt?.text.endsWith(c.question));
+      if (reviewing) {
+        const ref = available.find(e=>e.id===reviewing.source);
+        if (ref) bundle=[ref,...bundle.filter(e=>e!==ref)].slice(0,32);
+      }
+      const due = guided && !text && !lastPrompt && l.checks !== false && cards.find(c=>c.ready);
+      const intro: Output | undefined = due ? {
+        title:"Recall", goal:"Recall", scene:"timeline", question:due.question, next:"prediction",
+        claims:[], assessments:[], flow:[], owners:[], invariants:[], unknowns:[], edges:[], scenarios:[],
+      } : !cards.length && guided && !focus && !adapter && !standingDirections
         ? architectureIntro(l, bundle, text) : undefined;
       const payload = {
         task: privatePass ? "Build the private reference model." : requested,
@@ -666,6 +687,9 @@ export function startTurn(
           ...(routeRequest && {visualRequest: "Draw the requested route in flow. If a link is missing, explain where the evidence ends."}),
           ...(declineDiagram && {visualRequest: "Leave flow empty."}),
         } : {lessonPace: l.pace ?? "comfortable"}),
+        ...(cards.length && {learningMemory:learningContext(cards, l.checks!==false)}),
+        ...(reviewing && {reviewing:reviewing.id,reviewEvidenceId:reviewing.source}),
+        ...(steering && {demonstrationRule: diagram || l.target.mode==="Align a feature" ? "Return demonstration=null." : "Return demonstration=null unless the learner independently demonstrates a specific verifiable idea or explicitly gets a previously recorded idea wrong. For recalled, copy a substantive exact learnerQuote (3+ words) and a short exact sourceQuote from evidenceId that establishes it. Cite the same evidence in feedback. In skill, summarize exactly the demonstrated fact in one short sentence in your own words, excluding learner quotes. Use a short neutral topic and a standalone retrieval question (at most 25 words) without the answer. For a review use reviewing as previousId when the learner addresses that question. Reuse previousId and its evidenceId for the same skill, otherwise null. For missed require a previousId and exact evidence of the contradiction. Never infer from omissions, guesses, a hint, a yes/no answer or your own explanation."}),
         mode: l.target.mode,
         audience: l.target.audience,
         standingDirections,
@@ -899,7 +923,7 @@ export function startTurn(
           }
           addScene(current, accepted.board);
         }
-        else if (!current.board.length && action === "explain")
+        else if (!due && !current.board.length && action === "explain")
           seedBoard(current);
         const ids = [
           ...new Set(
@@ -908,6 +932,7 @@ export function startTurn(
         ];
         msg(current, "teacher", accepted.reply, ids, turn);
         const reply = current.messages.at(-1)!;
+        if (due) reply.reviewId = due.id;
         reply.assessments = out.assessments;
         if (out.claims.length > 12 || out.assessments.length > 10 || accepted.reply.length > 4000)
           reply.extended = true;
@@ -925,6 +950,8 @@ export function startTurn(
         const coachingOnly = directionOnly || invitingContinuation || action === "hint" || action === "skip";
         updateRecap(current.card, out.claims, coachingOnly ? [] : out.unknowns, out.question);
       }
+      const attempt = steering && !directionOnly && !diagram
+        ? recordAttempt(current, out, bundle, cards) : undefined;
       delete current.pendingTurn;
       current.metrics.turnMs = Date.now() - started;
       if (!privatePass) current.metrics.timing = {
@@ -934,7 +961,7 @@ export function startTurn(
         firstTextMs: firstTextMs ?? current.metrics.turnMs,
       };
       current.active = null;
-      publish(current, "completed", turn);
+      publish(current, "completed", turn, attempt ? {scope:memoryScope(current),attempt} : undefined);
     } catch (e) {
       if (valid()) {
         const current = load(id);

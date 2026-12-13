@@ -1717,3 +1717,7 @@ button.saveConcept {
 }
 .concept h3 { font-size: var(--fs-scene); margin-bottom: 6px }
 .concept .actions { margin-top: 12px }
+
+.practice { margin-bottom: 16px; background: var(--tint); padding: 12px; border-radius: 10px; }
+.practice summary { cursor: pointer; font-size: var(--fs-ui); font-weight: 600; }
+.practice p { margin-top: 6px; }

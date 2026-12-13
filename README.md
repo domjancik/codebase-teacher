@@ -36,6 +36,16 @@ The twelve revised tracks use `server/foundations.ts` to locate shared implement
 
 
 
+## Learning memory and spaced review
+
+Open **Lesson recap → Learning memory** to see what you demonstrated, the last successful recall, the source file and the next review date. **Review now** asks the question in the conversation. **Forget** removes that topic’s practice history in this scope. It leaves the lesson transcripts intact.
+
+In Explain and Teach-back, the teacher can credit one specific idea per answer. It checks a quote from your answer against the conversation and a source quote against the pinned evidence. The model judges whether your explanation supports the idea. Short yes/no replies, reading an explanation and saving a term earn no credit. Revising an answer removes its earlier credit. This starts with new answers, including new turns in existing lessons.
+
+The teacher uses recent successes to move ahead. A returning lesson can open with one due recall check. Successful reviews progress through intervals of 1, 3, 7, 14, 30 and 60 days. Early practice leaves the next due date in place. After a verified mistake on a known topic, the check becomes due in 10 minutes. The next successful due review starts the sequence again. Reviews happen during lessons.
+
+Everyone using the same local data directory shares one learner profile. Memory is scoped to the checkout, track and PR or comparison base. The teacher uses a record only when its source still matches the pinned revision. The local SQLite database stores the skill, question, source reference, outcome and time. The selected teaching runner receives a summary for personalization. The practice log stays out of recap exports.
+
 ## Work through a lesson
 
 **Explain** teaches one idea at a time. Answer the optional prediction or recall question in your own words, or select **Continue** to move ahead. Choose **Simplify** or **Example** to revisit an idea. **Lesson pace** changes the depth of future replies in this lesson. Turn off **Quick checks** to skip automatic questions. Ask for a full walkthrough to cover more in one reply.

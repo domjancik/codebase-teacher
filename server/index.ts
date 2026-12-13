@@ -1,3 +1,6 @@
+import { memory, memoryScope } from "./memory";
+import { forget } from "./store";
+import { randomUUID } from "node:crypto";
 import { speechCues } from "../shared/speech";
 import { catalog } from "./catalog";
 import { editRecap } from "./recap";
@@ -191,6 +194,29 @@ router.post("/cancel", (req, res) => {
   const { turnId } = z.object({ turnId: z.string().uuid().optional() }).parse(req.body ?? {});
   if (!turnId || load(res.locals.id).active === turnId) cancel(res.locals.id);
   res.json({ ok: true });
+});
+function practiceSummary(l: ReturnType<typeof load>) {
+  return memory(l).map(({id,topic,skill,due,lastRecall,recalls,result,path,at})=>
+    ({id,topic,skill,due,lastRecall,recalls,result,path,at}));
+}
+router.get("/practice", (_req,res)=>res.json(practiceSummary(load(res.locals.id))));
+router.post("/practice", (req,res)=>{
+  const {id,action}=z.object({id:z.string(),action:z.enum(["review","forget"])}).parse(req.body);
+  const lesson=load(res.locals.id);
+  const item=memory(lesson).find(c=>c.id===id);
+  if (!item) throw Error("This review is no longer available.");
+  if (lesson.active) throw Error("Finish this turn before changing practice.");
+  if (action==="forget") {
+    forget(memoryScope(lesson),id);
+    res.json(practiceSummary(lesson));
+    return;
+  }
+  if (lesson.state==="error") throw Error("Finish this turn before starting a review.");
+  const turn=randomUUID();
+  lesson.messages.push({id:turn,reviewId:item.id,role:"teacher",text:item.question,time:Date.now(),evidence:[]});
+  lesson.state="prediction";
+  publish(lesson,"completed",turn);
+  res.json({ok:true});
 });
 router.post("/concepts", (req, res) => {
   const { messageId, cue, start, term, remove } = z.object({

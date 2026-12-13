@@ -28,7 +28,12 @@ if(process.argv[2]!=='exec')process.exit(1);
 let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
  const p=JSON.parse(data.slice(data.lastIndexOf('\\n\\n{"task"')+2));
  const source=p.evidence.find(e=>e.kind==='code'&&e.path.endsWith('handler.ts'));
- const value={...(p.pacing && {flow:[]}),...(p.steering && {learnerIntent:"answer or question",updatedDirections:null}),claims:[{text:'The handler awaits enqueue before returning 202.',kind:'implemented',evidence:[source.id]}],assessments:[],question:'',title:'Handler return',scene:'code',goal:'Accept the job',owners:['Handler'],invariants:[],unknowns:[],next:'listening',edges:[],scenarios:[]};
+ const value={...(p.pacing && {flow:[]}),...(p.steering && {learnerIntent:"answer or question",updatedDirections:null,demonstration:null}),claims:[{text:'The handler awaits enqueue before returning 202.',kind:'implemented',evidence:[source.id]}],assessments:[],question:'',title:'Handler return',scene:'code',goal:'Accept the job',owners:['Handler'],invariants:[],unknowns:[],next:'listening',edges:[],scenarios:[]};
+ if(p.latestLearnerMessage==='The handler waits for enqueue.') value.demonstration={
+   topic:'Handler response',skill:'The handler waits for enqueue before returning 202.',question:'What happens before the handler returns?',
+   learnerQuote:p.latestLearnerMessage,sourceQuote:'await queue.enqueue(job)',evidenceId:source.id,previousId:p.reviewing||null,result:'recalled'
+ };
+ if(p.learningMemory&&!p.latestLearnerMessage)value.title='Continue from '+p.learningMemory.skills[0].topic;
  console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(value)}}));
 });`,
   );
@@ -151,6 +156,39 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
     assert.equal(card.recap, "Reviewed local recap");
     assert.deepEqual(card.openDecisions, ["Confirm the owner"]);
     assert.ok(card.sources.length);
+    const practice = "lessons/" + first.id + "/practice";
+    async function answer(text:string, revises?:string) {
+      const result = await post("lessons/" + first.id + "/turn", {action:"answer", text, revises});
+      assert.ok(result.ok);
+      for(let i=0;i<120;i++){
+        const state=await (await fetch(url+"lessons/"+first.id)).json();
+        if(!state.active){
+          assert.notEqual(state.state,"error",state.messages.at(-1)?.text);
+          return state.messages.at(-2).id;
+        }
+        await new Promise(resolve=>setTimeout(resolve,80));
+      }
+      throw Error("Answer timed out");
+    }
+    const proof = "The handler waits for enqueue.";
+    const answerId=await answer(proof);
+    const items=await (await fetch(url+practice)).json();
+    assert.equal(items.length,1);
+    assert.equal(items[0].recalls,1);
+    assert.equal(items[0].due-items[0].lastRecall,86400000);
+    const returning=await open(f.input);
+    assert.equal(returning.board[0].title,"Continue from Handler response");
+    await answer("Not sure.",answerId);
+    assert.deepEqual(await (await fetch(url+practice)).json(),[]);
+    await answer(proof);
+    const review={action:"review",id:items[0].id};
+    assert.ok((await post(practice,review)).ok);
+    const reviewed=await (await fetch(url+"lessons/"+first.id)).json();
+    assert.equal(reviewed.messages.at(-1).text,"What happens before the handler returns?");
+    await answer(proof);
+    assert.equal((await (await fetch(url+practice)).json())[0].recalls,2);
+    assert.deepEqual(await (await post(practice,{...review,action:"forget"})).json(),[]);
+    assert.equal((await post(practice,review)).status,400);
     // The picker posts the catalog IDs alongside the user's pinned target.
     const scope = "modules/billing/src/routes";
     mkdirSync(path.join(other.dir, scope), { recursive: true });

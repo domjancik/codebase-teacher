@@ -1,3 +1,4 @@
+import type { Attempt } from "./memory";
 import { DatabaseSync } from "node:sqlite";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -11,7 +12,31 @@ chmodSync(file, 0o600);
 db.exec(
   "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS assets (key TEXT PRIMARY KEY,digest TEXT NOT NULL,manifest TEXT NOT NULL)",
 );
-export function save(l: Lesson) {
+db.exec(`CREATE TABLE IF NOT EXISTS practice (
+  answer TEXT PRIMARY KEY, scope TEXT NOT NULL, entry TEXT NOT NULL
+); CREATE INDEX IF NOT EXISTS practice_scope ON practice(scope)`);
+export function attempts(scope:string):Attempt[] {
+  return db.prepare("SELECT entry FROM practice WHERE scope=? ORDER BY json_extract(entry,'$.at'),rowid")
+    .all(scope).map(row=>JSON.parse(String(row.entry)));
+}
+export function forget(scope:string,id:string) {
+  db.prepare("DELETE FROM practice WHERE scope=? AND json_extract(entry,'$.id')=?").run(scope,id);
+}
+export type PracticeChange = {remove:string} | {scope:string; attempt:Attempt};
+export function save(l: Lesson, change?:PracticeChange) {
+  if (change) db.exec("BEGIN IMMEDIATE");
+  try {
+    if (change && "remove" in change) db.prepare("DELETE FROM practice WHERE answer=?").run(change.remove);
+    else if (change) db.prepare("INSERT OR REPLACE INTO practice VALUES(?,?,?)").run(
+      change.attempt.answer,change.scope,JSON.stringify(change.attempt));
+    persist(l);
+    if (change) db.exec("COMMIT");
+  } catch(error) {
+    if (change) db.exec("ROLLBACK");
+    throw error;
+  }
+}
+function persist(l: Lesson) {
   db.prepare("INSERT OR REPLACE INTO lessons VALUES(?,?)").run(
     l.id,
     JSON.stringify(l),
