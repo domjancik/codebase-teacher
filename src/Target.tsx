@@ -3,6 +3,8 @@ import { writeLocation } from "./location";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
+  Headphones,
+  Mic,
   BookOpen,
   ChevronDown,
   FolderGit2,
@@ -67,7 +69,10 @@ function grouped(repo: CatalogRepository) {
   }
   return [...groups.entries()];
 }
+type StartAudio = "text" | "listen" | "talk";
+
 export function Target({
+  hasVoice,
   initial,
   catalog,
   provider,
@@ -78,8 +83,13 @@ export function Target({
   catalog: Catalog;
   provider: Provider;
   onProvider: (p: Provider) => void;
-  onStart: (l: Lesson) => void;
+  hasVoice: boolean;
+  onStart: (l: Lesson, audio: StartAudio, context?: AudioContext) => void;
 }) {
+  const [audio, setAudio] = useState<StartAudio>(() => {
+    try { return hasVoice && localStorage.getItem("teacher.startAudio") === "listen" ? "listen" : "text"; }
+    catch { return "text"; }
+  });
   const [link]=useState(()=>new URLSearchParams(location.search));
   const requested=link.get("repo");
   const startRepo=requested===CUSTOM||catalog.repositories.some(r=>r.id===requested)
@@ -182,32 +192,45 @@ export function Target({
           if (busy) return;
           setBusy(true);
           setError("");
+          const form = e.currentTarget;
+          let context: AudioContext | undefined;
+          // Unlock playback during the click, before pinning can consume user activation.
+          if (audio !== "text") {
+            try {
+              context = new AudioContext();
+              if (context.state === "suspended") void context.resume().catch(() => {});
+            } catch { /* The voice session can retry after pinning. */ }
+          }
           try {
-            onStart(
-              await request("lessons", {
-                target: {
-                  checkoutPath: repo ? repo.checkoutPath : checkout,
-                  pr: rev === "pr" && pr.trim() ? selectedPR?.url ?? pr.trim() : null,
-                  baseRef: rev === "pr" && refs && base ? base : null,
-                  headRef:
-                    rev === "head"
-                      ? "HEAD"
-                      : rev === "ref" || refs
-                        ? head || "HEAD"
-                        : null,
-                },
-                track:
-                  repo && track
-                    ? { repositoryId: repo.id, trackId: track.id }
-                    : undefined,
-                mode,
-                provider,
-                audience,
-              }),
-            );
+            const lesson = await request<Lesson>("lessons", {
+              target: {
+                checkoutPath: repo ? repo.checkoutPath : checkout,
+                pr: rev === "pr" && pr.trim() ? selectedPR?.url ?? pr.trim() : null,
+                baseRef: rev === "pr" && refs && base ? base : null,
+                headRef:
+                  rev === "head"
+                    ? "HEAD"
+                    : rev === "ref" || refs
+                      ? head || "HEAD"
+                      : null,
+              },
+              track:
+                repo && track
+                  ? { repositoryId: repo.id, trackId: track.id }
+                  : undefined,
+              mode,
+              provider,
+              audience,
+            });
+            if (!form.isConnected) return;
+            try { localStorage.setItem("teacher.startAudio", audio === "listen" ? "listen" : "text"); }
+            catch { /* Preference storage is optional. */ }
+            onStart(lesson, audio, context);
+            context = undefined;
           } catch (e) {
             setError((e as Error).message);
           } finally {
+            if (context) void context.close();
             setBusy(false);
           }
         }}
@@ -462,10 +485,23 @@ export function Target({
               <option value="claude">Claude Code</option>
             </select>
           </label>
-          <button className="primary" disabled={busy}>
-            {busy ? "Pinning sources…" : "Start lesson"}
-            <ArrowRight size={16} />
-          </button>
+          <div className="lessonLaunch">
+            {hasVoice && <div className="startAudio" role="group" aria-label="Lesson audio">
+              {([
+                ["text", "Text", MessageCircle, "Read and type with audio off"],
+                ["listen", "Listen only", Headphones, "Hear the teacher and type your replies. Microphone off."],
+                ["talk", "Talk", Mic, "Start hands-free voice with your microphone"],
+              ] as const).map(([id, label, Icon, hint]) =>
+                <button type="button" key={id} disabled={busy} title={hint}
+                  aria-pressed={audio === id} onClick={() => setAudio(id)}>
+                  <Icon size={15}/>{label}
+                </button>)}
+            </div>}
+            <button className="primary" disabled={busy}>
+              {busy ? "Pinning sources…" : audio === "talk" ? "Start with mic" : "Start lesson"}
+              <ArrowRight size={16} />
+            </button>
+          </div>
         </div>
       </form>
     </div>

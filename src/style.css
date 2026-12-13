@@ -1685,3 +1685,35 @@ a.repoLink:hover, a.repoLink:focus-visible {
   color: var(--deep);
   text-decoration-thickness: 2px;
 }
+
+.lessonLaunch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-left: auto;
+  gap: 10px;
+}
+.startAudio {
+  display: flex;
+  padding: 3px;
+  background: #e7ebe1;
+  border-radius: 11px;
+}
+.startAudio button {
+  gap: 5px;
+  font-size: var(--fs-ui);
+  padding: 9px 10px;
+  color: var(--soft);
+  border-radius: 8px;
+}
+.startAudio [aria-pressed=true] {
+  background: white;
+  color: var(--deep);
+  box-shadow: 0 1px 3px #20342521;
+  font-weight: 600;
+}
+@media (max-width: 560px) {
+  .lessonLaunch, .startAudio { width: 100%; }
+  .startAudio button { flex: 1 0 auto; padding: 8px 4px; }
+  .lessonLaunch .primary { width: 100%; justify-content: center; }
+}

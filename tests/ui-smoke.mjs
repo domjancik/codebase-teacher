@@ -658,9 +658,26 @@ try {
   await p.reload();
   await p.getByPlaceholder("PR URL or number").waitFor();
   assert.equal(await p.getByPlaceholder("PR URL or number").inputValue(),"23");
+  const setupURL = p.url();
+  await p.route("**/api/lessons",r=>r.fulfill({json:second}));
+  const audioChoice = name => p.locator(".startAudio").getByRole("button",{name,exact:true});
+  assert.equal(await audioChoice("Text").getAttribute("aria-pressed"),"true");
+  await audioChoice("Listen only").click();
+  await p.getByRole("button",{name:"Start lesson"}).click();
+  await p.waitForFunction(()=>window.media.length>0);
+  assert.equal(await p.evaluate(()=>!!window.track),false);
+  await p.goto(setupURL);
+  await audioChoice("Listen only").waitFor();
+  assert.equal(await audioChoice("Listen only").getAttribute("aria-pressed"),"true");
+  await audioChoice("Talk").click();
+  await p.getByRole("button",{name:"Start with mic"}).click();
+  await p.waitForFunction(()=>window.track?.enabled && window.media.length>0);
+  await p.goto(setupURL);
+  await audioChoice("Text").waitFor();
+  assert.equal(await audioChoice("Text").getAttribute("aria-pressed"),"true");
   assert.deepEqual(errors, []);
   console.log(
-    "Chrome verified PR selection, material and scenario restoration, cue alignment, recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
+    "Chrome verified startup audio, PR selection, material and scenario restoration, cue alignment, recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
   );
 } finally {
   await b.close();

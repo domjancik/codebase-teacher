@@ -110,6 +110,8 @@ Setup instructions are available in the [Unblocked MCP guide](https://docs.getun
 
 ## Voice
 
+When voice is available, choose **Text**, **Listen only**, or **Talk** beside **Start lesson**. Listen only starts narration with the first reply and stays selected for future lessons in this browser. Talk starts hands-free voice for this lesson only. Opening a lesson from history or a link leaves audio off.
+
 Choose **Listen only** to type your questions and hear the teacher’s replies. It reads the latest reply and keeps captions, highlighting and playback controls available. The browser skips microphone access entirely. Select **Stop audio** to return to text or to switch to the microphone.
 
 On narrow screens, **Listen only** and the microphone are beside the teacher above the **Conversation** and **Board** tabs. Once connected, the captions toggle appears there too.

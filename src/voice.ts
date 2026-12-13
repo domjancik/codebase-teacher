@@ -70,10 +70,10 @@ export class LessonVoice {
   private get confirmInterruption() {
     return this.handsFree && this.speaking;
   }
-  async open(listenOnly = false) {
+  async open(listenOnly = false, context?: AudioContext) {
     // Unlock Web Audio during the user's click, before the network handshake.
     try {
-      this.ctx = new AudioContext();
+      this.ctx = context ?? new AudioContext();
       if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
       this.output = new SpeechLevel(this.ctx);
     } catch (error) {

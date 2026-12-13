@@ -527,7 +527,7 @@ function App() {
     setSetup(true);
     setTab("board");
   }
-  async function toggleVoice(playbackOnly = false) {
+  async function toggleVoice(playbackOnly = false, l = current.current, context?: AudioContext) {
     if (voice.current) {
       disconnect();
       return;
@@ -576,7 +576,7 @@ function App() {
     );
     voice.current = session;
     try {
-      await session.open(playbackOnly);
+      await session.open(playbackOnly, context);
       const lesson = current.current;
       const m = lesson?.partial ?? lesson?.messages.at(-1);
       if (voice.current === session && m?.role === "teacher" && !m.superseded && lesson?.state !== "error") {
@@ -791,7 +791,11 @@ function App() {
           catalog={catalog}
           provider={provider}
           onProvider={setP}
-          onStart={enter}
+          hasVoice={hasVoice}
+          onStart={(lesson, audio, context) => {
+            enter(lesson);
+            if (audio !== "text") void act(() => toggleVoice(audio === "listen", lesson, context));
+          }}
         />
       ) : (
         <>
