@@ -1,3 +1,4 @@
+import { defaultVoice, type SpeechVoice } from "../shared/speech-voices";
 import { SpeechLevel } from "./speech-level";
 import { acknowledgments, clipPath, fallbackChoice, isAcknowledgment } from "../shared/acknowledgments";
 import { request } from "./api";
@@ -41,6 +42,18 @@ export class LessonVoice {
   }
   private audio?: HTMLAudioElement;
   private nextAudio?: HTMLAudioElement;
+  private voice: SpeechVoice = defaultVoice;
+  setVoice(voice: SpeechVoice) {
+    if (voice === this.voice) return;
+    this.voice = voice;
+    // Let the current sentence finish. Discard the prefetched voice so
+    // saving a preference never starts or resumes playback.
+    if (this.nextAudio) {
+      this.nextAudio.removeAttribute("src");
+      this.nextAudio.load();
+      this.nextAudio = undefined;
+    }
+  }
   private narration?: Narration;
   private rate = 1;
   private waitingForMore = false;
@@ -414,7 +427,7 @@ export class LessonVoice {
     const audio = new Audio();
     audio.preload = "auto";
     audio.src = "/api/lessons/" + this.id + "/speech/" + encodeURIComponent(messageId)
-      + "/" + index + "?session=" + encodeURIComponent(this.token);
+      + "/" + index + "?session=" + encodeURIComponent(this.token) + "&voice=" + this.voice;
     return audio;
   }
   private seek(index: number) {

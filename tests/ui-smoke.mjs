@@ -171,6 +171,23 @@ const emit = (type = "snapshot") =>
 try {
   await p.goto("http://127.0.0.1:49095");
   await p.getByTitle("Connect microphone").waitFor();
+  const customize = () => p.getByRole("button", {name:"Customize teacher"}).click();
+  const editor = p.getByRole("dialog", {name:"Customize teacher"});
+  const saveTeacher = () => editor.getByRole("button", {name:"Save changes"}).click();
+  await customize();
+  await editor.getByLabel("Name").fill("Nova");
+  await editor.getByLabel("Voice").selectOption("cedar");
+  for (const name of ["Sky", "Scarf", "Spark"])
+    await editor.getByRole("radio",{name}).check();
+  await editor.locator(".teacherPreview").getByText("Nova").waitFor();
+  await saveTeacher();
+  await p.locator(".presenter .teacherName").getByText("Nova").waitFor();
+  await customize();
+  await editor.getByText("Reset to defaults").click();
+  await p.keyboard.press("Escape");
+  await editor.waitFor({state:"detached"});
+  assert.equal(await p.locator(".teacherName").innerText(),"Nova");
+  assert.deepEqual(await p.evaluate(()=>[!!window.track,window.media.length]),[false,0]);
   const msg = p.getByLabel("Message to teacher");
   const height = (await msg.boundingBox()).height;
   await msg.fill("Line one");
@@ -662,9 +679,19 @@ try {
   await p.route("**/api/lessons",r=>r.fulfill({json:second}));
   const audioChoice = name => p.locator(".startAudio").getByRole("button",{name,exact:true});
   assert.equal(await audioChoice("Text").getAttribute("aria-pressed"),"true");
+  await customize();
+  assert.equal(await editor.getByLabel("Name").inputValue(),"Nova");
+  for (const name of ["Sky", "Scarf", "Spark"])
+    assert.equal(await editor.getByRole("radio",{name}).isChecked(),true);
+  assert.equal(await editor.getByLabel("Voice").inputValue(),"cedar");
+  await editor.getByLabel("Voice").selectOption("ash");
+  await saveTeacher();
+  assert.deepEqual(await p.evaluate(()=>[!!window.track,window.media.length]),[false,0]);
   await audioChoice("Listen only").click();
   await p.getByRole("button",{name:"Start lesson"}).click();
   await p.waitForFunction(()=>window.media.length>0);
+  assert.match(await p.evaluate(()=>window.media[0]), /&voice=ash$/);
+  await p.locator(".strip strong").getByText("Nova").waitFor();
   assert.equal(await p.evaluate(()=>!!window.track),false);
   await p.goto(setupURL);
   await audioChoice("Listen only").waitFor();
@@ -672,12 +699,26 @@ try {
   await audioChoice("Talk").click();
   await p.getByRole("button",{name:"Start with mic"}).click();
   await p.waitForFunction(()=>window.track?.enabled && window.media.length>0);
+  assert.match(await p.evaluate(()=>window.media[0]), /&voice=ash$/);
+  await customize();
+  await editor.getByText("Reset to defaults").click();
+  await saveTeacher();
+  await p.locator(".strip strong").getByText("Teacher").waitFor();
+  assert.deepEqual(await p.evaluate(()=>[window.track.enabled,window.media.length]),[true,1]);
+  await p.getByTitle("Replay full reply").click();
+  assert.match(await p.evaluate(()=>window.media.at(-1)), /&voice=coral$/);
   await p.goto(setupURL);
   await audioChoice("Text").waitFor();
   assert.equal(await audioChoice("Text").getAttribute("aria-pressed"),"true");
+  await customize();
+  assert.equal(await editor.getByLabel("Name").inputValue(), "Teacher");
+  assert.equal(await editor.getByLabel("Voice").inputValue(), "coral");
+  for (const name of ["Sage", "Bow tie", "Round"])
+    assert.equal(await editor.getByRole("radio",{name}).isChecked(), true);
+  await editor.getByRole("button",{name:"Cancel"}).click();
   assert.deepEqual(errors, []);
   console.log(
-    "Chrome verified startup audio, PR selection, material and scenario restoration, cue alignment, recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
+    "Chrome verified teacher customization, startup audio, PR selection, material and scenario restoration, cue alignment, recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
   );
 } finally {
   await b.close();

@@ -1,3 +1,4 @@
+import { defaultVoice, type SpeechVoice } from "../shared/speech-voices";
 import { decideAcknowledgment } from "./acknowledgment";
 import WebSocket from "ws";
 import { speechCues } from "../shared/speech";
@@ -183,7 +184,7 @@ export async function connect(l: Lesson, sdp: string, token: string, recovering=
   pending.delete(l.id);
   return { sdp: result.transport.sdp };
 }
-export async function speechAudio(l: Lesson, messageId: string, signal: AbortSignal, cue?: number, token?: string) {
+export async function speechAudio(l: Lesson, messageId: string, signal: AbortSignal, cue?: number, token?: string, voice: SpeechVoice = defaultVoice) {
   const connection = playback.get(l.id);
   if (cue !== undefined && (!connection || connection.token !== token))
     throw Error("Reconnect voice to play this reply.");
@@ -204,14 +205,14 @@ export async function speechAudio(l: Lesson, messageId: string, signal: AbortSig
   const sources = (report?.sources ?? live?.evidence ?? l.evidence).filter(e => m.evidence.includes(e.id)).map(e => [e.digest, e.scope]);
   const metadata = {
     revision: l.target.head, base: l.target.base, message: messageId, cue,
-    renderer: "speech/v1", sources: m.evidence,
+    renderer: "speech/v1", voice, sources: m.evidence,
   };
   const render = (part: string) => {
     const cacheKey = hash(JSON.stringify([
       cue === undefined ? "speech/v1" : "speech/cue-v1",
-      "gpt-4o-mini-tts", "coral", l.target.checkout, part, sources,
+      "gpt-4o-mini-tts", voice, l.target.checkout, part, sources,
     ]));
-    return renderSpeechPart(part, signal, cacheKey, metadata);
+    return renderSpeechPart(part, signal, cacheKey, metadata, voice);
   };
   const parts = speechParts(input);
   // Open the first stream before the router sends its audio headers.
@@ -248,14 +249,14 @@ function speechParts(text: string) {
   return parts;
 }
 
-async function renderSpeechPart(input: string, signal: AbortSignal, k: string, metadata: object) {
+async function renderSpeechPart(input: string, signal: AbortSignal, k: string, metadata: object, voice: SpeechVoice) {
   const cached = cachedBytes(k);
   if (cached) return [cached];
   const r = await fetch("https://api.openai.com/v1/audio/speech", {
     method: "POST",
     headers: { Authorization: "Bearer " + key(), "Content-Type": "application/json" },
     signal: AbortSignal.any([signal, AbortSignal.timeout(40000)]),
-    body: JSON.stringify({model: "gpt-4o-mini-tts", voice: "coral", input, response_format: "mp3"}),
+    body: JSON.stringify({model: "gpt-4o-mini-tts", voice, input, response_format: "mp3"}),
   });
   if (!r.ok || !r.body) throw Error("Speech rendering unavailable (HTTP " + r.status + ").");
   const reader = r.body.getReader();

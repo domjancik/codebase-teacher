@@ -1,0 +1,118 @@
+import { useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Bot, Check, RotateCcw, X } from "lucide-react";
+import { speechVoices, type SpeechVoice } from "../shared/speech-voices";
+import { Teacher, TeacherProfile } from "./Teacher";
+import {
+  defaultTeacher, faces, nameLimit, outfits, palettes, type TeacherPreferences,
+} from "./teacher-preferences";
+import "./teacher-customizer.css";
+
+type Props = { hasVoice: boolean; onSave: (profile: TeacherPreferences) => void };
+
+export function TeacherCustomizer(props: Props) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button className="customizeTeacher" aria-label="Customize teacher" title="Customize teacher"
+      aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Bot size={18} /><span>Customize teacher</span>
+    </button>
+    {open && createPortal(
+      <Editor {...props} onClose={() => setOpen(false)} />, document.body,
+    )}
+  </>;
+}
+
+function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) {
+  const profile = useContext(TeacherProfile);
+  const [draft, setDraft] = useState(profile);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  const colors = Object.keys(palettes) as TeacherPreferences["color"][];
+  const palette = palettes[draft.color];
+  return (
+    <dialog ref={dialog} className="teacherEditor" aria-labelledby="teacherTitle" onClose={onClose}>
+      <form onSubmit={e => {
+        e.preventDefault();
+        onSave({ ...draft, name: draft.name.trim() || defaultTeacher.name });
+        dialog.current?.close();
+      }}>
+        <header>
+          <h2 id="teacherTitle">Customize teacher</h2>
+          <button type="button" aria-label="Cancel" onClick={() => dialog.current?.close()}>
+            <X size={18} />
+          </button>
+        </header>
+        <div className="teacherPreview" style={{ backgroundColor: palette.shell }}>
+          <TeacherProfile.Provider value={draft}>
+            <Teacher state="ready" />
+          </TeacherProfile.Provider>
+          <bdi>{draft.name.trim() || defaultTeacher.name}</bdi>
+        </div>
+        <div className="teacherFields">
+          <label>Name
+            <input value={draft.name} dir="auto" placeholder={defaultTeacher.name} maxLength={nameLimit}
+              onChange={e => setDraft({ ...draft, name: e.target.value })} />
+          </label>
+          <label>Voice
+            <select value={draft.voice} aria-describedby="voiceHelp"
+              onChange={e => setDraft({ ...draft, voice: e.target.value as SpeechVoice })}>
+              {speechVoices.map(v => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)}</option>)}
+            </select>
+          </label>
+          <small id="voiceHelp">{hasVoice
+            ? "AI voice for the next sentence and replays. Short acknowledgments are prerecorded."
+            : "Voice is off. Set OPENAI_API_KEY on the server to enable AI narration."}</small>
+          <fieldset>
+            <legend>Color <small>{draft.color}</small></legend>
+            <div className="teacherChoices swatches">
+              {colors.map(color => (
+                <label key={color} title={color}>
+                  <input type="radio" name="color" aria-label={color} value={color}
+                    checked={draft.color === color} onChange={() => setDraft({ ...draft, color })} />
+                  <span style={{ backgroundColor: palettes[color].shell }}>
+                    {draft.color === color && <Check size={17} color={color === "Slate" ? "white" : "#1f3529"} />}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Outfit</legend>
+            <div className="teacherChoices">
+              {outfits.map(outfit => (
+                <label key={outfit}>
+                  <input type="radio" name="outfit" value={outfit}
+                    checked={draft.outfit === outfit} onChange={() => setDraft({ ...draft, outfit })} />
+                  <span>{outfit}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Face</legend>
+            <div className="teacherChoices">
+              {faces.map(face => (
+                <label key={face}>
+                  <input type="radio" name="face" value={face}
+                    checked={draft.face === face} onChange={() => setDraft({ ...draft, face })} />
+                  <span>{face}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+        <footer>
+          <button type="button" onClick={() => setDraft(defaultTeacher)}>
+            <RotateCcw size={14} /> Reset to defaults
+          </button>
+          <button className="primary">Save changes</button>
+        </footer>
+      </form>
+    </dialog>
+  );
+}

@@ -1,3 +1,4 @@
+import { defaultVoice, speechVoices } from "../shared/speech-voices";
 import { pullSuggestions } from "./pull-requests";
 import {configExamples,configTarget} from "./config-examples";
 import {configScene} from "../shared/config-examples";
@@ -367,6 +368,7 @@ async function streamSpeech(req: express.Request, res: express.Response) {
     controller.signal,
     segmented ? z.coerce.number().int().min(0).parse(req.params.cue) : undefined,
     segmented ? z.string().uuid().parse(req.query.session) : undefined,
+    z.enum(speechVoices).default(defaultVoice).parse(segmented ? req.query.voice : req.body.voice),
   );
   res.type("audio/mpeg").set("Accept-Ranges", "none");
   await pipeline(chunks, res, { signal: controller.signal });

@@ -44,6 +44,9 @@ try {
       return r.fulfill({json:{}});
     });
     await page.addInitScript(({flat, mic}) => {
+      if (flat || mic) localStorage.setItem("teacher.preferences.v1", JSON.stringify({
+        color: "Lilac", outfit: "Varsity", face: "Pixel", voice: "marin",
+      }));
       if (mic) {
         navigator.mediaDevices.getUserMedia = async () => {
           const ctx = new AudioContext();

@@ -32,11 +32,16 @@ test("a validated prefix can pause, resume and extend into the final answer", as
   voice.follow("a", "One. Two.", true);
   assert.equal(playback.at(-1)?.paused, true);
   assert.equal(captions.at(-1), null);
+  assert.match(played[0].src, /&voice=coral$/);
+  voice.setVoice("marin");
+  assert.equal(played.length, 1);
+  assert.equal(playback.at(-1)?.paused, true);
   voice.setRate(0.75);
   voice.resume();
   assert.equal(played[0], played[1]);
   played.at(-1)?.onended?.();
   assert.equal(captions.at(-1)?.text, "Two.");
+  assert.match(played.at(-1)!.src, /&voice=marin$/);
   assert.equal(played.at(-1)?.playbackRate, 0.75);
   played.at(-1)?.onended?.();
   voice.follow("a", "One. Two. Three.", false);
@@ -47,6 +52,7 @@ test("a validated prefix can pause, resume and extend into the final answer", as
   voice.replay();
   for (const text of ["One.", "Two.", "Three."]) {
     assert.equal(captions.at(-1)?.text, text);
+    assert.match(played.at(-1)!.src, /&voice=marin$/);
     assert.equal(played.at(-1)?.playbackRate, 0.75);
     played.at(-1)?.onended?.();
   }

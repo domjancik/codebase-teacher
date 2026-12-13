@@ -124,6 +124,9 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
     const view={scene:pinned.id,step:pinned.steps[0].id,pinned:true,
       materials:["source:"+pinned.evidence[0],"scene:"+pinned.id],positions:pinned.id+":0:0"};
     const endpoint="lessons/"+first.id;
+    const invalidVoice = await post(endpoint + "/speech", { messageId: first.messages[0].id, voice: "unknown" });
+    assert.equal(invalidVoice.status, 400);
+    assert.equal((await invalidVoice.json()).error, "Invalid request fields.");
     assert.ok((await post(endpoint+"/view",{...view,materials:[...view.materials,"source:other"]})).ok);
     assert.deepEqual((await (await fetch(url+endpoint)).json()).view,view);
     assert.equal((await post(endpoint+"/view",{...view,scenario:93})).status,400);

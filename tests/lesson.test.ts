@@ -796,7 +796,9 @@ test("approved teacher audio yields bytes before synthesis finishes and caches t
   let finish!: () => void, requests = 0;
   try {
     process.env.OPENAI_API_KEY = "test-voice-only";
-    globalThis.fetch = async () => {
+    const voices: string[] = [];
+    globalThis.fetch = async (_url, options) => {
+      voices.push(JSON.parse(String(options?.body)).voice);
       requests++;
       return new Response(new ReadableStream<Uint8Array>({
         start(controller) {
@@ -814,6 +816,12 @@ test("approved teacher audio yields bytes before synthesis finishes and caches t
     assert.equal((await audio.next()).done, true);
     assert.deepEqual(await speechAudio(x, opening.id, signal), [Buffer.from([1, 2, 3])]);
     assert.equal(requests, 1);
+    const alternate = await speechAudio(x, opening.id, signal, undefined, undefined, "cedar");
+    assert.ok(!Array.isArray(alternate));
+    finish();
+    for await (const chunk of alternate) assert.ok(chunk.length);
+    await speechAudio(x, opening.id, signal, undefined, undefined, "cedar");
+    assert.deepEqual(voices, ["coral", "cedar"]);
     await assert.rejects(speechAudio(x, opening.id, signal, 1, "expired"), /Reconnect/);
   } finally {
     globalThis.fetch = previousFetch;

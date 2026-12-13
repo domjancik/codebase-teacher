@@ -26,6 +26,7 @@ import {
   TorusGeometry,
   WebGLRenderer,
 } from "three";
+import { defaultTeacher, palettes, type TeacherPreferences } from "./teacher-preferences";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 export type TeacherState =
@@ -288,6 +289,15 @@ export class TeacherScene {
   private scene = new Scene();
   private camera = new PerspectiveCamera(27, 1, 0.1, 50);
   private bot = new Group();
+  private profile = defaultTeacher;
+  private shell = new MeshPhysicalMaterial({
+    roughness: 0.42,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.3,
+  });
+  private trim = standard(0xa9c093);
+  private ink = standard(0x254232, 0.45);
+  private outfits = { "Bow tie": new Group(), Scarf: new Group(), Varsity: new Group() };
   private head = new Group();
   private antenna = new Group();
   private handL = new Group();
@@ -351,14 +361,7 @@ export class TeacherScene {
     rim.position.set(4, 2.5, -4);
     this.scene.add(key, rim);
 
-    const shell = new MeshPhysicalMaterial({
-      color: 0xe2ecd1,
-      roughness: 0.42,
-      clearcoat: 0.6,
-      clearcoatRoughness: 0.3,
-    });
-    const trim = standard(0xa9c093);
-    const ink = standard(0x254232, 0.45);
+    const { shell, trim, ink } = this;
     const amber = standard(0xe0a53a, 0.4);
 
     // Body with an amber bow tie and a chest light.
@@ -377,7 +380,34 @@ export class TeacherScene {
     }
     tie.add(new Mesh(new SphereGeometry(0.065, 16, 12), amber));
     tie.position.set(0, -0.36, 0.44);
-    this.bot.add(body, belt, chest, tie);
+    const classic = this.outfits["Bow tie"];
+    classic.add(belt, chest, tie);
+    const { Scarf: scarf, Varsity: jacket } = this.outfits;
+    const knit = standard(0xc94d36);
+    const collar = new Mesh(new RoundedBoxGeometry(1.27, 0.24, 1.09, 5, 0.12), knit);
+    collar.position.y = -0.39;
+    const tail = new Mesh(new RoundedBoxGeometry(0.28, 0.65, 0.13, 4, 0.06), knit);
+    tail.rotation.z = -0.19;
+    tail.position.set(-0.29, -0.74, 0.5);
+    const stripe = new Mesh(new RoundedBoxGeometry(0.29, 0.07, 0.14, 3, 0.03), amber);
+    stripe.position.y = -0.2;
+    tail.add(stripe);
+    scarf.add(collar, tail);
+
+    const coat = new Mesh(new RoundedBoxGeometry(1.2, 0.91, 0.98, 6, 0.32), ink);
+    coat.position.y = -0.76;
+    const hem = new Mesh(new RoundedBoxGeometry(1.14, 0.12, 0.92, 4, 0.06), trim);
+    hem.position.y = -1.07;
+    jacket.add(coat, hem);
+    for (const side of [-1, 1]) {
+      const lapel = new Mesh(new RoundedBoxGeometry(0.13, 0.57, 0.1, 4, 0.05), trim);
+      lapel.rotation.z = -side * 0.83;
+      lapel.position.set(side * 0.18, -0.47, 0.48);
+      const button = new Mesh(new SphereGeometry(0.055, 12, 8), amber);
+      button.position.set(0, -0.84 + side * 0.09, 0.49);
+      jacket.add(lapel, button);
+    }
+    this.bot.add(body, classic, scarf, jacket);
 
     // Head: shell, dark glass visor and the canvas face in front of it.
     const skull = new Mesh(new RoundedBoxGeometry(1.74, 1.38, 1.32, 8, 0.52), shell);
@@ -507,8 +537,21 @@ export class TeacherScene {
       });
       this.observer.observe(canvas);
     }
+    this.setAppearance(defaultTeacher);
     this.resize();
     this.start();
+  }
+
+  setAppearance(profile: TeacherPreferences) {
+    this.profile = profile;
+    const palette = palettes[profile.color];
+    this.shell.color.set(palette.shell);
+    this.trim.color.set(palette.trim);
+    this.ink.color.set(palette.ink);
+    this.earMaterial.color.set(palette.ear);
+    for (const [name, outfit] of Object.entries(this.outfits))
+      outfit.visible = name === profile.outfit;
+    if (this.reducedMotion) this.settle();
   }
 
   setState(state: TeacherState) {
@@ -729,7 +772,9 @@ export class TeacherScene {
     const g = this.face.getContext("2d")!,
       state = this.state,
       t = this.time,
-      glow = "#dcffd2",
+      glow = palettes[this.profile.color].glow,
+      light = this.profile.color === "Sage" ? "#9dffb0" : glow,
+      face = this.profile.face,
       dark = "#10221a";
     g.clearRect(0, 0, 512, 340);
     g.lineCap = "round";
@@ -742,7 +787,7 @@ export class TeacherScene {
         cy = 138;
       g.strokeStyle = glow;
       g.fillStyle = glow;
-      g.shadowColor = "#9dffb0";
+      g.shadowColor = light;
       g.shadowBlur = 18;
       if (arcEyes) {
         g.lineWidth = 15;
@@ -762,7 +807,19 @@ export class TeacherScene {
         g.stroke();
       } else {
         g.beginPath();
-        g.ellipse(cx, cy, 54, 62 * Math.min(open, 1.2), 0, 0, Math.PI * 2);
+        const h = 62 * Math.min(open, 1.2);
+        if (face === "Pixel") {
+          g.roundRect(cx - 52, cy - h, 104, h * 2, 10);
+        } else if (face === "Spark") {
+          for (let i = 0; i < 8; i++) {
+            const angle = i * Math.PI / 4;
+            const radius = i % 2 ? 0.62 : 1;
+            g.lineTo(cx + 68 * radius * Math.cos(angle), cy + h * radius * Math.sin(angle));
+          }
+          g.closePath();
+        } else {
+          g.ellipse(cx, cy, 54, h, 0, 0, Math.PI * 2);
+        }
         g.fill();
         g.shadowBlur = 0;
         if (open > 0.3) {
@@ -770,7 +827,8 @@ export class TeacherScene {
             py = cy - lookY * 21 * Math.min(1, open);
           g.fillStyle = dark;
           g.beginPath();
-          g.arc(px, py, 25, 0, Math.PI * 2);
+          if (face === "Pixel") g.rect(px - 23, py - 23, 46, 46);
+          else g.arc(px, py, face === "Spark" ? 20 : 25, 0, Math.PI * 2);
           g.fill();
           g.fillStyle = "#fff";
           g.beginPath();
@@ -832,7 +890,7 @@ export class TeacherScene {
     g.strokeStyle = glow;
     g.fillStyle = glow;
     g.lineWidth = 11;
-    g.shadowColor = "#9dffb0";
+    g.shadowColor = light;
     g.shadowBlur = 12;
     const my = 268;
     g.beginPath();

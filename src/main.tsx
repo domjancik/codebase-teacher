@@ -48,7 +48,9 @@ import { request } from "./api";
 import { watchLesson } from "./lesson-events";
 import { Target } from "./Target";
 import { Board } from "./Board";
-import { Teacher, stateLabel, type TeacherState } from "./Teacher";
+import { TeacherCustomizer } from "./TeacherCustomizer";
+import { defaultTeacher, preferenceKey, readTeacher, type TeacherPreferences } from "./teacher-preferences";
+import { Teacher, TeacherProfile, stateLabel, type TeacherState } from "./Teacher";
 import { type Catalog, loadCatalog } from "./catalog";
 import { LessonVoice, type SpokenCue, type Playback } from "./voice";
 import "./style.css";
@@ -97,6 +99,18 @@ function useNarrow() {
 }
 function App() {
   const narrow = useNarrow();
+  const [teacher, setTeacher] = useState(readTeacher);
+  const selectedVoice = useRef(teacher.voice);
+  function saveTeacher(next: TeacherPreferences) {
+    setTeacher(next);
+    selectedVoice.current = next.voice;
+    voice.current?.setVoice(next.voice);
+    try {
+      localStorage.setItem(preferenceKey, JSON.stringify(next));
+    } catch {
+      setErr("Browser storage is unavailable. Teacher changes apply to this tab until reload.");
+    }
+  }
   const [floatChat, setFloatChat] = useState(() => {
     try { return localStorage.getItem("teacher.floatChat") === "on"; }
     catch { return false; }
@@ -387,6 +401,7 @@ function App() {
         if (held && (e.code === "Space" || e.key === "Alt")) release();
         return;
       }
+      if (document.querySelector(".teacherEditor[open]")) return;
       if (e.key === "Escape") {
         release();
         if(document.querySelector(".preferences:popover-open"))return;
@@ -574,6 +589,7 @@ function App() {
         setPlayback(progress);
       },
     );
+    session.setVoice(selectedVoice.current);
     voice.current = session;
     try {
       await session.open(playbackOnly, context);
@@ -710,10 +726,16 @@ function App() {
   const statusChip = (
     <small className="status">
       <i className="dot" />
-      <span>{status}</span>
+      <span>
+        {!narrow && teacher.name !== defaultTeacher.name && (
+          <bdi className="teacherName" title={teacher.name}>{teacher.name}</bdi>
+        )}
+        {status}
+      </span>
     </small>
   );
   return (
+    <TeacherProfile.Provider value={teacher}>
     <div
       className="app"
       style={{ "--rail": width + "%" } as React.CSSProperties}
@@ -741,6 +763,7 @@ function App() {
           </>
         )}
         <nav>
+          <TeacherCustomizer hasVoice={hasVoice} onSave={saveTeacher} />
           {active && !narrow && <>
             <button aria-label={floating ? "Dock chat" : "Float chat"}
               title={floating ? "Dock chat" : "Float chat over board"}
@@ -804,8 +827,8 @@ function App() {
               <div className="stripFigure">
                 <Teacher state={teacherState} level={level} mouthOpening={mouthOpening} />
               </div>
-              <div>
-                <strong>Teacher</strong>
+              <div className="stripIdentity">
+                <strong dir="auto" title={teacher.name}>{teacher.name}</strong>
                 {statusChip}
               </div>
               {/* Voice stays reachable from both tabs on a narrow screen. */}
@@ -859,7 +882,7 @@ function App() {
                     data-partial={m.id === l.partial?.id || undefined}
                   >
                     <span className="srOnly">
-                      {m.role === "teacher" ? "Teacher" : "You"}
+                      {m.role === "teacher" ? teacher.name : "You"}
                     </span>
                     {m.superseded && <small>Superseded</small>}
                     {m.reviewId && <small>Recall check</small>}
@@ -1478,6 +1501,7 @@ function App() {
         </div>
       )}
     </div>
+    </TeacherProfile.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

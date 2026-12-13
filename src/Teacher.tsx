@@ -1,7 +1,10 @@
-import { memo, useEffect, useRef, useState, type RefObject } from "react";
+import { createContext, useContext, memo, useEffect, useRef, useState, type RefObject } from "react";
 import { Avatar, type Mood } from "./Avatar";
 import type { TeacherScene, TeacherState } from "./teacher3d";
+import { defaultTeacher } from "./teacher-preferences";
 import "./teacher.css";
+
+export const TeacherProfile = createContext(defaultTeacher);
 export type { TeacherState };
 
 export const stateLabel: Record<TeacherState, string> = {
@@ -27,9 +30,8 @@ const fallbackMood: Partial<Record<TeacherState, Mood>> = {
   listening: "listening",
 };
 
-// The 3D scene loads on demand and lives outside React state: the component
-// only forwards the current state and a ref to the microphone level. Without
-// WebGL the flat SVG avatar takes its place.
+// Forward appearance and pose changes to the same scene so live audio and
+// movement stay in sync. The SVG avatar takes over if WebGL is unavailable.
 export const Teacher = memo(function Teacher({
   state,
   level,
@@ -39,6 +41,9 @@ export const Teacher = memo(function Teacher({
   level?: RefObject<number>;
   mouthOpening?: () => number;
 }) {
+  const profile = useContext(TeacherProfile);
+  const appearance = useRef(profile);
+  appearance.current = profile;
   const figure = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     scene = useRef<TeacherScene | null>(null),
@@ -58,6 +63,7 @@ export const Teacher = memo(function Teacher({
         );
         made.level = () => level?.current ?? 0;
         if (mouthOpening) made.mouthOpening = mouthOpening;
+        made.setAppearance(appearance.current);
         made.setState(latest.current);
         scene.current = made;
         sizes = new ResizeObserver(() => made.resize());
@@ -73,6 +79,9 @@ export const Teacher = memo(function Teacher({
       scene.current = null;
     };
   }, []);
+  useEffect(() => {
+    scene.current?.setAppearance(profile);
+  }, [profile]);
   useEffect(() => {
     scene.current?.setState(state);
   }, [state]);
@@ -94,7 +103,7 @@ export const Teacher = memo(function Teacher({
   return (
     <div ref={figure} className="teacherFigure" data-state={state} aria-hidden="true">
       {flat ? (
-        <Avatar mood={fallbackMood[state] ?? "ready"} />
+        <Avatar profile={profile} mood={fallbackMood[state] ?? "ready"} />
       ) : (
         <canvas ref={canvas} />
       )}

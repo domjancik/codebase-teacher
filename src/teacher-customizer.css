@@ -1,0 +1,194 @@
+.top .customizeTeacher {
+  color: var(--deep);
+  background: var(--tint);
+  white-space: nowrap;
+}
+.top .customizeTeacher:hover:not(:disabled) { background: #dae7d1; }
+.top:not(:has(.lesson)) nav .customizeTeacher span { display: inline; }
+.top nav { flex: none; }
+.teacherName {
+  display: block;
+  color: var(--deep);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.floatingNote .teacherName {
+  display: inline-block;
+  max-width: 13ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  margin-right: 5px;
+}
+.floatingNote[data-position="context"] .teacherName { max-width: 6ch; }
+.presence .status { max-width: 100%; }
+.presence .status span, .stripIdentity { min-width: 0; }
+.stripIdentity strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+@media (max-width: 380px) {
+  .app .top { padding-inline: 6px; gap: 5px; }
+  .app .top .lesson { padding-inline: 7px; gap: 3px; }
+  .app .top .lesson em { display: none; }
+}
+@media (min-width: 1201px) and (max-width: 1420px) {
+  .top:has(.lesson) nav button:not(.customizeTeacher, [aria-pressed]) span { display: none; }
+}
+
+.teacherEditor {
+  width: min(654px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  color: var(--ink);
+  background: var(--paper);
+  border: none;
+  border-radius: 20px;
+  box-shadow: 0 14px 64px #13281e38;
+  overscroll-behavior: contain;
+}
+.teacherEditor::backdrop { background: #13281e73; }
+.teacherEditor form {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  gap: 18px 24px;
+  padding: 20px 24px;
+}
+.teacherEditor header, .teacherEditor footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.teacherEditor h2 {
+  font-size: 19px;
+  letter-spacing: -.02em;
+}
+.teacherEditor header button { margin-right: -8px; }
+.teacherEditor footer {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.teacherEditor footer button:first-child { margin-left: -8px; }
+.teacherPreview {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  grid-template-columns: minmax(0,1fr);
+  background-image: radial-gradient(ellipse, #fff9, #fff2);
+  border-radius: 14px;
+  padding: 10px;
+}
+.teacherPreview .teacherFigure {
+  width: min(100%, 230px);
+  height: auto;
+  aspect-ratio: 1;
+  grid-template: minmax(0,1fr) / minmax(0,1fr);
+}
+.teacherPreview bdi {
+  font: 600 20px/1.2 var(--voice);
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+  padding: 4px 12px;
+  background: #fff9;
+  border-radius: 12px;
+}
+.teacherFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px 12px;
+}
+.teacherFields > label, .teacherFields legend { font-weight: 600; }
+.teacherFields :is(input:not([type=radio]),select) {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  height: 40px;
+  border: 1px solid #c5cebe;
+  border-radius: 8px;
+  padding: 0 8px;
+  background: white;
+  font-weight: 400;
+}
+.teacherFields > small, .teacherFields fieldset { grid-column: 1 / -1; }
+.teacherFields small { color: var(--muted); font-weight: 400; }
+.teacherFields > small { margin-top: -7px; }
+.teacherFields fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+.teacherFields legend { padding: 0; margin-bottom: 6px; }
+.teacherFields legend small { margin-left: 4px; }
+.teacherChoices {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+}
+.teacherChoices label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+.teacherChoices input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.teacherChoices span {
+  display: grid;
+  place-content: center;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+}
+.teacherChoices label:hover span { border-color: var(--green); }
+.teacherChoices input:checked + span {
+  font-weight: 600;
+  background: var(--tint);
+  border-color: var(--green);
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+.teacherChoices input:focus-visible + span {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.swatches label { max-width: 40px; }
+.swatches span {
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border-color: #0001;
+}
+.swatches input:checked + span { box-shadow: inset 0 0 0 2px var(--paper); }
+@media (max-width: 620px) {
+  .teacherEditor { width: min(390px, calc(100% - 16px)); }
+  .teacherEditor form {
+    grid-template-columns: minmax(0,1fr);
+    padding: 12px 16px 16px;
+    gap: 12px;
+  }
+  .teacherEditor footer { padding-top: 12px; }
+  .teacherEditor .primary { padding-inline: 12px; }
+  .teacherFields { row-gap: 10px; }
+  .teacherPreview { padding: 0 8px 8px; }
+  .teacherPreview .teacherFigure { width: clamp(100px, 19dvh, 165px); }
+  .teacherPreview bdi { font-size: 16px; }
+}
+@media (max-width: 620px) and (max-height: 670px) {
+  .teacherEditor form { gap: 8px; padding-block: 8px; }
+  .teacherPreview {
+    grid-template-columns: 92px minmax(0,1fr);
+    align-items: center;
+    padding: 0 10px;
+  }
+  .teacherPreview .teacherFigure { width: 92px; }
+  .teacherFields { row-gap: 8px; }
+  .teacherFields legend { margin-bottom: 4px; }
+  .teacherEditor footer { padding-top: 8px; }
+}

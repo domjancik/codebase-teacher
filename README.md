@@ -108,6 +108,12 @@ If the read fails or returns no cited sources, the lesson shows **Code only**. A
 
 Setup instructions are available in the [Unblocked MCP guide](https://docs.getunblocked.com/unblocked-mcp/mcp-overview).
 
+## Customize the teacher
+
+Select **Customize teacher** in the top bar on setup or during a lesson. On smaller screens, use the robot icon. Preview the name, color, outfit and face, choose a narration voice, then select **Save changes**. The browser remembers the profile across lessons. **Reset to defaults** followed by **Save changes** restores Teacher with the sage shell, bow tie, round eyes and Coral voice.
+
+The voice setting applies to the next spoken sentence and to replays. Short acknowledgments use the original prerecorded clips. Editing the teacher leaves playback and microphone controls unchanged.
+
 ## Voice
 
 When voice is available, choose **Text**, **Listen only**, or **Talk** beside **Start lesson**. Listen only starts narration with the first reply and stays selected for future lessons in this browser. Talk starts hands-free voice for this lesson only. Opening a lesson from history or a link leaves audio off.
