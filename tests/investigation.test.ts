@@ -7,9 +7,12 @@ import { fixture } from "./fixture";
 const dir = mkdtempSync(path.join(tmpdir(), "investigate-"));
 process.env.TEACHER_DATA_DIR = dir;
 process.env.TEACHER_CHECKOUT_ROOT = dir;
-const { wantsInvestigation, checkReport } = await import(
-  "../server/investigation"
-);
+const {
+  wantsInvestigation,
+  checkReport,
+  wantsProposals,
+  mergeInvestigationSources,
+} = await import("../server/investigation");
 const {
   newLesson,
   publicState,
@@ -87,7 +90,7 @@ test("investigation pins two repos, validates references, retries and resumes th
   }
   startTurn(
     id,
-    "Check the actual implementation of handler in demo-cd and dashboard",
+    "Check the actual implementation of handler in demo-cd and dashboard. What could we improve?",
     "answer",
   );
   const report = await finish();
@@ -126,6 +129,32 @@ test("investigation pins two repos, validates references, retries and resumes th
   cancel(id);
   startTurn(id, "", "retry");
   const follow = await finish();
+  assert.deepEqual(follow.proposals, []);
+  assert.doesNotMatch(
+    load(id).investigation!.messages.at(-1)!.text,
+    /Proposed improvement/,
+  );
+  const pins = load(id).investigation!.pins;
+  const saved = mergeInvestigationSources(
+    [],
+    [report, follow],
+    pins,
+    "handler",
+  );
+  assert.equal(saved.length, 2);
+  assert.equal(
+    mergeInvestigationSources([], [report], pins.slice(0, 1), "handler").length,
+    1,
+  );
+  assert.deepEqual(
+    mergeInvestigationSources(
+      [],
+      [report],
+      pins.map((p) => ({ ...p, head: "changed" })),
+      "handler",
+    ),
+    [],
+  );
   assert.equal(
     follow.sources.find((s) => s.repository.endsWith("demo-cd"))!.revision,
     b.head,
@@ -155,4 +184,23 @@ test("investigation pins two repos, validates references, retries and resumes th
   resumeLesson(id);
   assert.equal(isRunning(id), false);
   assert.equal(load(id).state, "prediction");
+});
+
+test("advice is requested for a single turn, not implied by investigating", () => {
+  for (const q of [
+    "What could we improve?",
+    "Please suggest fixes",
+    "How should we address this?",
+    "Any recommendations?",
+  ])
+    assert.equal(wantsProposals(q), true, q);
+  for (const q of [
+    "Verify the latest explanation",
+    "you didnt answer about dev really",
+    "What changes when the tag is missing?",
+    "Does fix(alerts) change dev?",
+    "No improvements, just check",
+    "Can you verify the workflow?",
+  ])
+    assert.equal(wantsProposals(q), false, q);
 });

@@ -629,11 +629,21 @@ export async function investigateGit(
   const { checkout, head, repo } = target;
   const { files } = await pinnedIndex(checkout, head, null, [], signal);
   const terms = [
-    ...new Set(query.toLowerCase().match(/[a-z][a-z0-9_-]{3,}/g) ?? []),
+    ...new Set(query.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? []),
   ]
     .filter(
       (t) =>
         ![
+          "the",
+          "can",
+          "you",
+          "and",
+          "for",
+          "how",
+          "are",
+          "why",
+          "but",
+          "not",
           "what",
           "that",
           "this",
@@ -667,6 +677,13 @@ export async function investigateGit(
         ].includes(t),
     )
     .slice(-45);
+  const focus = new Set(
+    query
+      .split("\n")
+      .at(-1)
+      ?.toLowerCase()
+      .match(/[a-z][a-z0-9_-]{2,}/g),
+  );
   const release =
     /release|version|bump|commit|deploy|image.tag|build|lint|scope/i.test(
       query,
@@ -707,7 +724,15 @@ export async function investigateGit(
         (release &&
         /services\/[^/]+\/values\.ya?ml$/.test(name) &&
         terms.includes(name.split("/").at(-2)!)
-          ? 70
+          ? 70 +
+            (name
+              .split("/")
+              .some(
+                (part) =>
+                  focus.has(part) && /^(dev|prod|stage|staging)$/.test(part),
+              )
+              ? 60
+              : 0)
           : 0) +
         (/\.github\/workflows/.test(name) && /workflows?/i.test(query) ? 4 : 0);
       return rank ? [{ ...entry, rank }] : [];
@@ -774,8 +799,11 @@ export async function investigateGit(
       windows.push({ ref, rank: rank + weight - (offsets.length - 1) * 18 });
     }
   }
-  return windows
-    .sort((a, b) => b.rank - a.rank)
+  windows.sort((a, b) => b.rank - a.rank);
+  // Reserve coverage for distinct files before filling in more hunks.
+  const best = new Map<string, (typeof windows)[number]>();
+  for (const w of windows) if (!best.has(w.ref.path)) best.set(w.ref.path, w);
+  return [...new Set([...Array.from(best.values()).slice(0, 7), ...windows])]
     .slice(0, 14)
     .map((w) => w.ref);
 }

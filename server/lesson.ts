@@ -561,7 +561,7 @@ function startInvestigation(id: string, text: string, retry: boolean) {
   } else {
     text =
       text.trim() ||
-      "Verify the latest lesson explanation against the implementation and propose improvements.";
+      "Verify the latest lesson explanation against the implementation.";
     thread.messages.push({
       id: randomUUID(),
       time: Date.now(),
@@ -591,7 +591,7 @@ function startInvestigation(id: string, text: string, retry: boolean) {
         proposal = report.proposals[0];
       const summary = [
         report.findings[0]?.text,
-        report.unknowns[0] ?? report.findings[1]?.text,
+        report.findings[1]?.text ?? report.unknowns[0],
         proposal && "**Proposed improvement**\n\n" + proposal.change,
       ]
         .filter(Boolean)
