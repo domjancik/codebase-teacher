@@ -646,8 +646,11 @@ function App() {
     </div>;
   }
   const checklist=active && !l.investigation ? lessonProgress(l) : undefined;
+  const advance = () => void act(() => teach("Continue"));
+  const showRecap = () => void act(() => openPanel("recap"));
+  const completed = checklist && !checklist.next;
   const progressView=checklist && <LessonProgress key={l?.id} progress={checklist} busy={busy}
-    advance={()=>void act(()=>teach("Continue"))} recap={()=>void act(()=>openPanel("recap"))}/>;
+    advance={advance} recap={showRecap}/>;
   const micToggle = (
     <>
     {(!voiceStatus || listenOnly) && (
@@ -934,7 +937,12 @@ function App() {
                     </>}
                     <button className="inspectAction" disabled={busy||!!revises} title={draft.trim()?"Investigate your draft against pinned code":"Check the current topic against pinned code"} onClick={()=>act(()=>command("investigate",draft.trim()))}><Search/>Investigate</button>
                     {!!l.reportCount&&<button className="pastReports" title="Saved reports" aria-label={"Reports ("+l.reportCount+")"} disabled={busy||!!revises} onClick={()=>switchView("reports")}><FileText/>{l.reportCount}</button>}
-                    {l.target.mode==="Explain"&&!checklist&&<button className="advance" disabled={busy} onClick={()=>act(()=>teach("Continue"))}>Continue <ArrowRight/></button>}
+                    {l.target.mode === "Explain" && (
+                      <button className="advance" disabled={busy} onClick={completed ? showRecap : advance}
+                        title={checklist?.next}>
+                        {completed ? "View recap" : "Continue"} <ArrowRight/>
+                      </button>
+                    )}
                   </>}
                 </div>
                 {!l.active && (l.state === "error" || l.state === "interrupted" ||

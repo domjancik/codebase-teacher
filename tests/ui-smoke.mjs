@@ -539,6 +539,18 @@ try {
   await browse.click();
   await p.keyboard.press("Escape");
   await p.locator(".turnIndex").waitFor({state:"hidden"});
+  lesson.target.mode = "Explain";
+  lesson.target.track = {trackId:"deployment-model",title:"Deployment model",paths:[]};
+  lesson.seq++;
+  await emit();
+  const advance = p.getByRole("group",{name:"Lesson actions"}).getByRole("button",{name:"Continue"});
+  await advance.waitFor();
+  await msg.fill("Keep this draft");
+  const nextTurn = p.waitForRequest(r=>r.url().endsWith("/turn"));
+  await advance.click();
+  assert.equal((await nextTurn).postDataJSON().text,"Continue");
+  assert.equal(await msg.inputValue(),"Keep this draft");
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),390);
   const switching = p.waitForRequest((r) => r.url().endsWith("/provider"));
   await p.getByRole("button", { name: "Lesson settings" }).click();
   await p.getByLabel("Runner", { exact: true }).selectOption("claude");

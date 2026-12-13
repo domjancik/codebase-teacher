@@ -331,3 +331,18 @@
     display: none;
   }
 }
+
+@container (max-width: 510px) {
+  .lessonActions:has(.inspectAction):has(.advance) {
+    gap: 4px;
+  }
+  .lessonActions:has(.inspectAction):has(.advance) button {
+    font-size: var(--fs-meta);
+    padding-inline: 7px;
+  }
+}
+@container (max-width: 435px) {
+  .lessonActions:has(.inspectAction):has(.advance) button:not(.pastReports) svg {
+    display: none;
+  }
+}
