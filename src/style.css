@@ -204,15 +204,6 @@ button.primary:hover:not(:disabled) {
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
-.brand > span {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--deep);
-  color: #e2f4cd;
-  display: grid;
-  place-items: center;
-}
 .lesson {
   min-width: 0;
   gap: 8px;

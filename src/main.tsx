@@ -27,7 +27,6 @@ import {
   GitBranch,
   History,
   Headphones,
-  Layers3,
   MessageSquare,
   Mic,
   MicOff,
@@ -659,9 +658,7 @@ function App() {
       {active && !panel && <SaveConcept key={l.id} save={key => act(() => changeConcept(key))} />}
       <header className="top">
         <div className="brand">
-          <span>
-            <Layers3 size={18} />
-          </span>
+          <img src="/favicon.svg" width="34" height="34" alt="" />
           <b>Codebase Teacher</b>
         </div>
         {active && (

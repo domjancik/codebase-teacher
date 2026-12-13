@@ -1,6 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="9" fill="#254232"/>
-  <path d="m16 6 10 5-10 5-10-5z M6 16l10 5 10-5 M6 21l10 5 10-5"
-        fill="none" stroke="#e2f4cd" stroke-width="2.4"
-        stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="shell" x2="0" y2="1">
+      <stop stop-color="#f4f9e5"/>
+      <stop offset="1" stop-color="#b8d29f"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#254232" stroke-width="1.5">
+    <path d="M16 4v5" stroke-width="2"/>
+    <circle cx="16" cy="3.5" r="2.7" fill="#f0b74a"/>
+    <rect x=".8" y="14" width="30.4" height="10" rx="3.5" fill="#a9c093"/>
+    <rect x="3" y="7.8" width="26" height="22.7" rx="8" fill="url(#shell)"/>
+  </g>
+  <rect x="5.5" y="11" width="21" height="16" rx="5.5" fill="#102b21"/>
+  <g fill="#dcffd2">
+    <rect x="9" y="15" width="4" height="6" rx="2"/>
+    <rect x="19" y="15" width="4" height="6" rx="2"/>
+  </g>
+  <path d="M13.5 22.5q2.5 2.5 5 0" fill="none" stroke="#dcffd2" stroke-width="1.8" stroke-linecap="round"/>
 </svg>
