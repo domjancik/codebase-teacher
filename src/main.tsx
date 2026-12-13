@@ -405,6 +405,7 @@ function App() {
     voice.current?.stopSpeech();
     void act(async()=>{ reconcile(await request<Lesson>(path(destination),{}),version); });
   }
+  const visibleScene = () => new URLSearchParams(location.search).get("scene") || undefined;
   async function command(action: string, text = "") {
     if (!l) return;
     const version = epoch.current, submitted = draftVersion.current;
@@ -412,6 +413,7 @@ function App() {
     await request(path("turn"), {
       text,
       action,
+      visibleScene: visibleScene(),
       revises: action === "answer" ? revises || undefined : undefined,
     });
     if (epoch.current !== version || draftVersion.current !== submitted || !["answer","investigate"].includes(action) || text !== draft.trim()) return;
@@ -438,7 +440,7 @@ function App() {
   }
   async function teach(text:string) {
     voice.current?.stopSpeech();
-    await request(path("turn"), {action:"answer", text});
+    await request(path("turn"), {action:"answer", text, visibleScene:visibleScene()});
   }
   React.useLayoutEffect(()=>{
     const box=composer.current;
@@ -503,7 +505,7 @@ function App() {
       (text) => {
         if (voice.current !== session || current.current?.id !== l.id) return;
         setCaption("");
-        void request("lessons/" + l.id + "/turn", { action: "answer", text })
+        void request("lessons/" + l.id + "/turn", { action: "answer", text, visibleScene:visibleScene() })
           .catch((error) => {
             if (voice.current !== session || current.current?.id !== l.id) return;
             setErr(error.message);

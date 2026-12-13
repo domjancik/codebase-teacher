@@ -245,6 +245,15 @@ try {
   assert.ok(await p.evaluate(()=>track===oldTrack && !track.enabled && nowAudio===oldAudio));
   await p.getByLabel("Hands-free").check();
   // The opening question can finish before the reference model is ready.
+  lesson.evidence = [{id:"src",kind:"code",revision:lesson.target.head,freshness:"current",path:"handler.ts",text:"accept()",start:1,end:1}];
+  lesson.board = [{
+    id:"route",type:"timeline",title:"Job",revision:lesson.target.head,freshness:"current",
+    evidence:["src"],steps:[{id:"job",label:"Accept and enqueue.",evidence:["src"]}],
+    flow:[
+      {owner:"API",name:"Handler",via:"start",action:"Accept",claim:0},
+      {owner:"Jobs",name:"Queue",via:"queue",action:"Enqueue",claim:0},
+    ],
+  }];
   lesson.active = "preparation";
   lesson.seq++;
   await emit("started");
@@ -263,6 +272,7 @@ try {
     }),
   );
   assert.equal((await submitted).postDataJSON().text, "Yes.");
+  assert.equal((await submitted).postDataJSON().visibleScene, "route");
   assert.equal(await msg.inputValue(), "new message");
   lesson.active = "turn";
   lesson.seq++;
@@ -270,14 +280,19 @@ try {
     id: "turn",
     role: "teacher",
     text: "Here is the beginning.",
-    evidence: [],
+    evidence: ["src"],
+    sceneId:"route",
+    pointing:[{stop:0,text:"Here is the beginning.",evidence:["src"]}],
   };
   await emit("partial");
   await p
     .locator("mark.spokenCue")
     .filter({ hasText: "Here is the beginning." })
     .waitFor();
+  const pointed = p.locator('.flowStop[data-teacher-pointer="handoff"] strong');
+  assert.deepEqual(await pointed.allTextContents(),["Handler"]);
   await p.evaluate(() => nowAudio.onended());
+  lesson.partial.pointing.push({stop:1,text:"Here is the ending.",evidence:["src"]});
   lesson.partial.text += "\n\nHere is the ending.";
   lesson.seq++;
   await emit("partial");
@@ -285,6 +300,7 @@ try {
     .locator("mark.spokenCue")
     .filter({ hasText: "Here is the ending." })
     .waitFor();
+  assert.deepEqual(await pointed.allTextContents(),["Queue"]);
   lesson.messages.push(lesson.partial);
   delete lesson.partial;
   lesson.seq++;

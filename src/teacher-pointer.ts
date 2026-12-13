@@ -1,8 +1,10 @@
+import { diagramStops } from "../shared/walkthrough";
 import { speechCues } from "../shared/speech";
 import type { BoardScene, EvidenceRef, Message } from "../shared/types";
 
 export type PointerTarget = {
   stepId?: string;
+  flowIndex?: number;
   evidence: string[];
   literals: string[];
 };
@@ -20,7 +22,7 @@ export function pointerTrack(message: Message, scene: BoardScene, evidence: Evid
   if (!available.size) return track;
   const text = "\n\n" + message.text + "\n\n";
   const cues = speechCues(message.text);
-  function bind(label: string, refs: string[], stepId?: string) {
+  function bind(label: string, refs: string[], stepId?: string, flowIndex?: number) {
     const ids = refs.filter(id => available.has(id));
     if (!ids.length || !label.trim()) return;
     const block = "\n\n" + label + "\n\n";
@@ -30,12 +32,20 @@ export function pointerTrack(message: Message, scene: BoardScene, evidence: Evid
     const literals = Array.from(label.matchAll(/`([^`\n]+)`/g), m => m[1]);
     for (const [i, sentence] of speechCues(label).entries()) {
       if (cues[offset + i] === sentence) {
-        track.set(offset + i, { stepId, evidence: ids, literals: literals.filter(s => sentence.includes(s)) });
+        track.set(offset + i, { stepId, ...(flowIndex !== undefined && {flowIndex}), evidence: ids, literals: literals.filter(s => sentence.includes(s)) });
       }
     }
   }
   for (const assessment of message.assessments ?? []) bind(assessment.feedback, assessment.evidence);
-  for (const step of scene.steps) bind(step.label, step.evidence, step.id);
+  if (message.pointing) {
+    const stops = diagramStops(scene);
+    for (const {stop, text, evidence} of message.pointing) {
+      const target = stops[stop];
+      if (target) bind(text, evidence.filter(id => target.evidence.includes(id)), target.id, scene.flow ? stop : undefined);
+    }
+  } else {
+    for (const step of scene.steps) bind(step.label, step.evidence, step.id);
+  }
   return track;
 }
 

@@ -103,6 +103,7 @@ export type Message = {
   extended?: boolean;
   updatedDirections?: string;
   sceneId?: string;
+  pointing?: {stop: number; text: string; evidence: string[]}[];
   superseded?: boolean;
   id: string;
   role: "teacher" | "learner";
@@ -142,7 +143,7 @@ export type Lesson = {
   pace?: import("./flow").Pace;
   checks?: boolean;
   partial?: Message;
-  pendingTurn?: { focus?: DiagramFocus; action: LessonAction; text: string; previousState: string };
+  pendingTurn?: { visibleScene?: string; focus?: DiagramFocus; action: LessonAction; text: string; previousState: string };
   phase?: "retrieving" | "composing" | null;
   view?: { scene: string; step: string; pinned: boolean };
   id: string;

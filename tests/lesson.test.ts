@@ -958,3 +958,69 @@ test("Explain checklist follows delivered claims across detours, pacing and revi
   assert.equal((await step("Just a detour",99,last.id)).next,topics[1]);
   assert.equal(lessonProgress(l),undefined);
 });
+
+test("walkthrough streams pointers on the visible older flow and keeps its original stops", async () => {
+  const {pointerTrack} = await import("../src/teacher-pointer");
+  const x = await newLesson(f.input, "Explain", "codex", "Developer");
+  const scene = validate(x, {...out, question:"", flow:[
+    {owner:"API",name:"Handler",via:"start",action:"Accept",claim:0},
+    {owner:"Jobs",name:"Queue",via:"queue",action:"Enqueue",claim:0},
+  ]}, "explain").board!;
+  addScene(x, scene);
+  const newer = validate(x, {...out,question:"",scene:"graph",claims:[{...expected,node:"Handler"}]}, "explain").board!;
+  addScene(x, newer);
+  x.view = {scene:newer.id,step:newer.steps[0].id,pinned:true};
+  save(x);
+  const done = waitEvent(x.id, "completed");
+  let preview: ReturnType<typeof publicState> | undefined;
+  startTurn(x.id, "walk me through the diagram", "answer", {
+    async *run({prompt,walkthrough,diagram,onDelta}) {
+      assert.ok(walkthrough && !diagram);
+      const data = JSON.parse(prompt);
+      assert.equal(data.activeScene.scene,scene.id);
+      assert.equal(data.walkthrough.stops[1].name,"Queue");
+      const value: Output = {...out,question:"",learnerIntent:"direction",claims:[
+        {...expected,text:"Start at the handler.",stop:0},
+        {...expected,text:"Next, the handler enqueues the job.",stop:1},
+      ]};
+      onDelta!(JSON.stringify({learnerIntent:value.learnerIntent,assessments:[],claims:value.claims}));
+      preview = publicState(load(x.id));
+      yield {type:"completed",value};
+    }
+  },undefined,undefined,scene.id);
+  await done;
+  const saved = load(x.id);
+  assert.deepEqual(saved.board,x.board);
+  assert.deepEqual(preview?.board,x.board);
+  for (const reply of [preview!.partial!,saved.messages.at(-1)!]) {
+    assert.equal(reply.sceneId,scene.id);
+    const track = pointerTrack(reply,scene,saved.evidence,x.target.head);
+    assert.deepEqual([...track.values()].map(t=>t.flowIndex),[0,1]);
+    assert.equal(pointerTrack(reply,newer,saved.evidence,x.target.head).size,0);
+  }
+});
+
+test("graph questions reuse existing nodes while new subjects and redraws stay independent", async()=>{
+  const {walkthroughScene,narration} = await import("../server/walkthrough");
+  const {pointerTrack} = await import("../src/teacher-pointer");
+  const x = clone();
+  const graph = validate(x,{...out,scene:"graph",claims:[
+    {...expected,node:"Handler"},
+    {...expected,text:"The worker runs.",node:"Worker",evidence:[workerRef.id]},
+  ],edges:[{from:0,to:1,label:"queues"}]},"explain").board!;
+  x.board = [graph];
+  for (const text of ["Explain this diagram","Talk me through it","How do I read the graph?","Walk me through this flow"]) {
+    assert.equal(walkthroughScene(x,text)?.id,graph.id);
+  }
+  for (const text of ["Draw a new diagram","Expand this graph","Walk me through the deployment flow","Explain the flow of retries"]) {
+    assert.equal(walkthroughScene(x,text),undefined);
+  }
+  const text = "Here we reach the worker.";
+  const reply = {...narration(graph,{...out,claims:[
+    {...expected,text,stop:1,evidence:[workerRef.id]},
+    {...expected,text,stop:1},
+    {...expected,text,stop:33},
+  ]}),text,role:"teacher" as const,id:"turn",time:0,evidence:[workerRef.id]};
+  assert.equal(reply.pointing.length,1);
+  assert.equal(pointerTrack(reply,graph,x.evidence,x.target.head).get(0)?.stepId,graph.steps[1].id);
+});

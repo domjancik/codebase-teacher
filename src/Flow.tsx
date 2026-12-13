@@ -14,11 +14,13 @@ export function Flow({
   scene,
   active,
   pointer,
+  pointerIndex,
   select,
 }: {
   scene: BoardScene;
   active?: string;
   pointer?: string;
+  pointerIndex?: number;
   select: (id: string) => void;
 }) {
   const flow = scene.flow!;
@@ -27,6 +29,7 @@ export function Flow({
       <ol className="flowRoute" aria-label="Ownership and communication">
         {flow.map((stop, i) => {
           const step = scene.steps[stop.claim];
+          const pointed = pointerIndex === undefined ? step.id === pointer : pointerIndex === i;
           const Icon =
             stop.via === "event" || stop.via === "queue"
               ? Radio
@@ -41,9 +44,9 @@ export function Flow({
             <li key={i}>
               <button
                 className="flowStop"
-                aria-pressed={step.id === (pointer || active)}
+                aria-pressed={pointer ? pointed : step.id === active}
                 data-teacher-pointer={
-                  step.id === pointer ? "handoff" : undefined
+                  pointed ? "handoff" : undefined
                 }
                 onClick={() => select(step.id)}
               >

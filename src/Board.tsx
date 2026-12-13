@@ -165,7 +165,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
     return () => clearTimeout(timer);
   }, [scene?.id, shownStep, manual, l.id, l.partial?.sceneId]);
   useEffect(() => {
-    if (!target || manual) return;
+    if (!target || (manual && !speaking?.pointing)) return;
     const element = body.current?.querySelector("[data-teacher-pointer]");
     const viewport = body.current?.closest(".boardScroll");
     if (!element || !viewport) return;
@@ -174,7 +174,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
     if (item.height && (item.bottom <= area.top || item.top >= area.bottom)) {
       viewport.scrollTop += item.top - area.top - Math.max(12, (area.height - item.height) / 2);
     }
-  }, [target, manual]);
+  }, [target, manual, speaking?.pointing]);
   if (!scene)
     return (
       <div className="emptyBoard">
@@ -327,7 +327,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
           </>
         )}
         {scene.flow ? (
-          <Flow scene={scene} active={current?.id} pointer={focus?.stepId}
+          <Flow scene={scene} active={current?.id} pointer={focus?.stepId} pointerIndex={focus?.flowIndex}
             select={id => {
               const index = visibleSteps.findIndex(s => s.id === id);
               if (index >= 0) { setStep(index); setPlay(false); setSource(visibleSteps[index].evidence[0]); }

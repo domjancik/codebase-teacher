@@ -170,6 +170,7 @@ router.post("/turn", (req, res) => {
   const v = z
     .object({
       revises: z.string().uuid().optional(),
+      visibleScene: z.string().max(128).optional(),
       focus: z.object({scene:z.string(), step:z.string(), expand:z.boolean()}).optional(),
       text: z.string().trim().max(8000).default(""),
       action: z
@@ -179,7 +180,7 @@ router.post("/turn", (req, res) => {
     .parse(req.body);
   if (v.action === "answer" && !v.text) throw Error("Enter a complete answer.");
   res.json({
-    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises, v.focus),
+    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises, v.focus, v.visibleScene),
   });
 });
 router.post("/view", (req, res) => {

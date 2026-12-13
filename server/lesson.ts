@@ -1,3 +1,4 @@
+import { narration, walkthroughPrompt, walkthroughScene } from "./walkthrough";
 import { lessonProgress } from "../shared/progress";
 import { investigate, wantsInvestigation } from "./investigation";
 import { memory, memoryScope, reviewRanges, learningContext, recordAttempt } from "./memory";
@@ -325,7 +326,7 @@ function continuationReply(draft: Output): Output {
   };
 }
 
-export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
+export function validate(l: Lesson, out: Output, action: string, reuse?: BoardScene): TeacherTurn {
   if (secret(JSON.stringify(out)))
     throw Error("Reply contains sensitive text.");
   const refs = (ids: string[]) =>
@@ -413,6 +414,23 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
   ].filter(Boolean);
   if (!parts.length && action === "steer") parts.push("Okay, I’ll follow that direction.");
   if (!parts.length) throw Error("Empty lesson reply.");
+  const turn: TeacherTurn = {
+    id: l.active ?? randomUUID(),
+    reply: parts.join("\n\n"),
+    assessments: out.assessments,
+    board: null,
+    next:
+      out.coachingMove !== "invite continuation" &&
+      out.next === "listening" &&
+      assess &&
+      out.question &&
+      out.assessments.some(
+        (a) => a.status === "conflicting" || a.status === "supported",
+      )
+        ? "prediction"
+        : out.next,
+  };
+  if (reuse) return turn;
   const steps: Step[] = out.claims
     .filter((c) => c.evidence.length)
     .map((c) => ({
@@ -465,22 +483,7 @@ export function validate(l: Lesson, out: Output, action: string): TeacherTurn {
       };
     else board = { ...base, type: out.scene };
   }
-  return {
-    id: l.active ?? randomUUID(),
-    reply: parts.join("\n\n"),
-    assessments: out.assessments,
-    board,
-    next:
-      out.coachingMove !== "invite continuation" &&
-      out.next === "listening" &&
-      assess &&
-      out.question &&
-      out.assessments.some(
-        (a) => a.status === "conflicting" || a.status === "supported",
-      )
-        ? "prediction"
-        : out.next,
-  };
+  return { ...turn, board };
 }
 export function cancel(id: string) {
   const l = load(id),
@@ -635,6 +638,7 @@ export function startTurn(
   adapter?: TeachingRunner,
   revises?: string,
   focus?: DiagramFocus,
+  visibleScene?: string,
 ) {
   if (secret(text)) throw Error("Remove the credential from this message.");
   if (focus) {
@@ -669,6 +673,7 @@ export function startTurn(
     if (l.pendingTurn) {
       action = l.pendingTurn.action;
       focus = l.pendingTurn.focus;
+      visibleScene = l.pendingTurn.visibleScene;
       text = l.pendingTurn.text;
       l.state = l.pendingTurn.previousState;
     } else {
@@ -695,7 +700,8 @@ export function startTurn(
     msg(l, "learner", text, [], answerId);
   }
 
-  l.pendingTurn = { action, text, previousState: l.state, ...(focus && {focus}) };
+  visibleScene ??= l.view?.scene ?? l.board[0]?.id;
+  l.pendingTurn = { action, text, visibleScene, previousState: l.state, ...(focus && {focus}) };
   publish(l, "started", turn, revises ? {remove:revises} : undefined);
   const valid = () => jobs.get(id)?.turn === turn && !controller.signal.aborted;
   const started = Date.now();
@@ -720,12 +726,14 @@ export function startTurn(
       const steering = !!utterance && action === "answer";
       const declineDiagram =
         /\b(?:no|skip|drop|avoid|without|stop|don['’]t (?:draw|make|show)(?: me)?)(?: the| a| any)? (?:diagrams?|flowcharts?|graphs?)\b/i.test(utterance);
-      const routeRequest = l.target.mode === "Explain" && !focus && !declineDiagram &&
+      const walk = !declineDiagram && ["answer","explain"].includes(action)
+        ? walkthroughScene(l, utterance, visibleScene, focus) : undefined;
+      const routeRequest = !walk && l.target.mode === "Explain" && !focus && !declineDiagram &&
         /\b(flow|handoffs?|boundaries|communication|interactions?|event path)\b/i.test(utterance) &&
         /\b(diagrams?|draw|visuali[sz]e|sketch|show)\b/i.test(utterance) &&
         !/\b(schema|erd|tables?)\b/i.test(utterance);
-      const diagram = focus ? focus.expand : !routeRequest && !declineDiagram && !privatePass && ["explain", "answer"].includes(action) &&
-        /\b(diagrams?|flowcharts?|erds?|visuali[sz]e|draw|sketch)\b/i.test(utterance);
+      const diagram = !walk && (focus ? focus.expand : !routeRequest && !declineDiagram && !privatePass && ["explain", "answer"].includes(action) &&
+        /\b(diagrams?|flowcharts?|erds?|visuali[sz]e|draw|sketch)\b/i.test(utterance));
       const query = gitQuery || "Walk through this change.";
       const link = query
         .match(/https:\/\/[^\s<>")]+/)?.[0]
@@ -750,7 +758,7 @@ export function startTurn(
       );
       let diagramSources: EvidenceRef[] = [];
       const refocus = steering && /\b(?:focus on|stay (?:with|on)|go back to|switch to|zoom in on|walk me through)\b/i.test(utterance);
-      if ((progress && advance) || guides || seekContext || needsGit || diagram || refocus || (course && steering)) {
+      if (!walk && ((progress && advance) || guides || seekContext || needsGit || diagram || refocus || (course && steering))) {
         const reads: Promise<EvidenceRef[]>[] = [];
         if (seekContext) {
           const subject = query + " Repository " + l.target.repo +
@@ -803,17 +811,18 @@ export function startTurn(
         bundle = [...new Set([...cited, ...bundle])].slice(0, 32);
       }
       const requested = privatePass ? "explain" : action;
-      const coaching = l.target.mode === "Teach-back" && requested === "answer" && !diagram;
-      const guided = l.target.mode === "Explain" && !diagram && !privatePass &&
+      const coaching = !walk && l.target.mode === "Teach-back" && requested === "answer" && !diagram;
+      const guided = !walk && l.target.mode === "Explain" && !diagram && !privatePass &&
         ["answer","explain"].includes(action);
       const pace = pacing(l, text);
-      const cards = privatePass || l.target.mode === "Align a feature" ? [] : memory(l);
+      const cards = walk || privatePass || l.target.mode === "Align a feature" ? [] : memory(l);
       const lastPrompt = l.messages.filter(m=>m.role==="teacher" && !m.superseded && !m.failure).at(-1);
       const reviewing = cards.find(c=>lastPrompt?.reviewId===c.id || lastPrompt?.text.endsWith(c.question));
       if (reviewing) {
         const ref = available.find(e=>e.id===reviewing.source);
         if (ref) bundle=[ref,...bundle.filter(e=>e!==ref)].slice(0,32);
       }
+      if (walk) bundle = available.filter(e => walk.evidence.includes(e.id));
       const due = guided && !text && !lastPrompt && l.checks !== false && cards.find(c=>c.ready);
       const intro: Output | undefined = due ? {
         title:"Recall", goal:"Recall", scene:"timeline", question:due.question, next:"prediction",
@@ -839,7 +848,7 @@ export function startTurn(
         } : {lessonPace: l.pace ?? "comfortable"}),
         ...(cards.length && {learningMemory:learningContext(cards, l.checks!==false)}),
         ...(reviewing && {reviewing:reviewing.id,reviewEvidenceId:reviewing.source}),
-        ...(steering && {demonstrationRule: diagram || l.target.mode==="Align a feature" ? "Return demonstration=null." : "Return demonstration=null unless the learner independently demonstrates a specific verifiable idea or explicitly gets a previously recorded idea wrong. For recalled, copy a substantive exact learnerQuote (3+ words) and a short exact sourceQuote from evidenceId that establishes it. Cite the same evidence in feedback. In skill, summarize exactly the demonstrated fact in one short sentence in your own words, excluding learner quotes. Use a short neutral topic and a standalone retrieval question (at most 25 words) without the answer. For a review use reviewing as previousId when the learner addresses that question. Reuse previousId and its evidenceId for the same skill, otherwise null. For missed require a previousId and exact evidence of the contradiction. Never infer from omissions, guesses, a hint, a yes/no answer or your own explanation."}),
+        ...(steering && {demonstrationRule: walk || diagram || l.target.mode==="Align a feature" ? "Return demonstration=null." : "Return demonstration=null unless the learner independently demonstrates a specific verifiable idea or explicitly gets a previously recorded idea wrong. For recalled, copy a substantive exact learnerQuote (3+ words) and a short exact sourceQuote from evidenceId that establishes it. Cite the same evidence in feedback. In skill, summarize exactly the demonstrated fact in one short sentence in your own words, excluding learner quotes. Use a short neutral topic and a standalone retrieval question (at most 25 words) without the answer. For a review use reviewing as previousId when the learner addresses that question. Reuse previousId and its evidenceId for the same skill, otherwise null. For missed require a previousId and exact evidence of the contradiction. Never infer from omissions, guesses, a hint, a yes/no answer or your own explanation."}),
         mode: l.target.mode,
         audience: l.target.audience,
         standingDirections,
@@ -884,7 +893,8 @@ export function startTurn(
             .slice(-24)
             .map(a => a.feedback.slice(0, 400)),
         }),
-        activeScene: l.view,
+        activeScene: walk ? {scene:walk.id} : l.view,
+        ...(walk && {walkthrough:walkthroughPrompt(walk)}),
         ...(node && parent?.type === "graph" && {
           focusNode: node,
           connectedNodes: parent.edges.filter(e => e.from === node.id || e.to === node.id).map(e => ({
@@ -976,17 +986,17 @@ export function startTurn(
             if (ids.some(id => !bundle.some(e => e.id === id))) return;
             let block: TeacherTurn;
             try {
-              block = validate(l, draft, draft.learnerIntent === "direction" ? "steer" : requested);
+              block = validate(l, draft, draft.learnerIntent === "direction" ? "steer" : requested, walk);
             } catch { return; }
             if (job.partial && !block.reply.startsWith(job.partial.text + "\n\n")) return;
             firstTextMs ??= Date.now() - started;
             job.sources = bundle.filter(e => ids.includes(e.id));
             job.preview = block.board?.flow ? block.board : undefined;
-            job.partial = {sceneId:job.preview?.id,id: turn, role:"teacher", time: Date.now(), text: block.reply, evidence:ids};
+            job.partial = {...(walk ? narration(walk, draft) : {sceneId:job.preview?.id}),id: turn, role:"teacher", time: Date.now(), text: block.reply, evidence:ids};
             publish(load(id), "partial", turn);
           }) : undefined;
           for await (const event of (adapter ?? runner(l.provider)).run(
-            { prompt: request, diagram, guided, tracked, coaching, steering, onDelta },
+            { prompt: request, walkthrough: !!walk, diagram, guided, tracked, coaching, steering, onDelta },
             controller.signal,
           )) {
             if (!valid()) return;
@@ -1013,7 +1023,7 @@ export function startTurn(
           }
           if (declineDiagram) out.flow = [];
           if (guided) out = pacedReply(out, pace.count, l.checks !== false || out.learnerIntent === "hint only" || out.next === "clarify");
-          accepted = validate(l, out, directionOnly ? "steer" : guided ? "guided" : requested);
+          accepted = validate(l, out, directionOnly ? "steer" : guided ? "guided" : requested, walk);
           validationMs += Date.now() - checking;
           if (diagram && accepted.board?.type !== "graph")
             throw Error("The teacher could not build a diagram from the cited sources. Retry this turn.");
@@ -1027,7 +1037,7 @@ export function startTurn(
           const supported = supportedExplanation(l, out);
           if (supported && !diagram) {
             out = supported;
-            accepted = validate(l, out, directionOnly ? "steer" : requested);
+            accepted = validate(l, out, directionOnly ? "steer" : requested, walk);
             break;
           }
           if (request !== prompt) throw error;
@@ -1058,7 +1068,7 @@ export function startTurn(
       current.evidence = l.evidence;
       if (cacheable) current.metrics[prior ? "hits" : "misses"]++;
       const keepReference = current.target.mode === "Teach-back" && !privatePass && current.model?.steps.length;
-      if (!keepReference && !invitingContinuation && !directionOnly && out.claims.length) current.model = {
+      if (!walk && !keepReference && !invitingContinuation && !directionOnly && out.claims.length) current.model = {
         goal: out.goal,
         steps: out.claims,
         owners: out.owners,
@@ -1096,7 +1106,8 @@ export function startTurn(
           reply.extended = true;
         if (steering && typeof out.updatedDirections === "string")
           reply.updatedDirections = out.updatedDirections.trim();
-        if (accepted.board)
+        if (walk) Object.assign(reply, narration(walk, out));
+        else if (accepted.board)
           reply.sceneId = accepted.board.id;
         if (current.state === "prediction" && out.assessments.length)
           current.metrics.transfer = out.assessments.every(
@@ -1106,9 +1117,9 @@ export function startTurn(
             : "open";
         current.state = accepted.next;
         const coachingOnly = directionOnly || invitingContinuation || action === "hint" || action === "skip";
-        updateRecap(current.card, out.claims, coachingOnly ? [] : out.unknowns, out.question);
+        if (!walk) updateRecap(current.card, out.claims, coachingOnly ? [] : out.unknowns, out.question);
       }
-      const attempt = steering && !directionOnly && !diagram
+      const attempt = !walk && steering && !directionOnly && !diagram
         ? recordAttempt(current, out, bundle, cards) : undefined;
       delete current.pendingTurn;
       current.metrics.turnMs = Date.now() - started;
