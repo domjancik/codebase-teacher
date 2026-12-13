@@ -28,7 +28,7 @@ if(process.argv[2]!=='exec')process.exit(1);
 let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
  const p=JSON.parse(data.slice(data.lastIndexOf('\\n\\n{"task"')+2));
  const source=p.evidence.find(e=>e.kind==='code'&&e.path.endsWith('handler.ts'));
- const value={...(p.steering && {learnerIntent:"answer or question",updatedDirections:null}),claims:[{text:'The handler awaits enqueue before returning 202.',kind:'implemented',evidence:[source.id]}],assessments:[],question:'',title:'Handler return',scene:'code',goal:'Accept the job',owners:['Handler'],invariants:[],unknowns:[],next:'listening',edges:[],scenarios:[]};
+ const value={...(p.pacing && {flow:[]}),...(p.steering && {learnerIntent:"answer or question",updatedDirections:null}),claims:[{text:'The handler awaits enqueue before returning 202.',kind:'implemented',evidence:[source.id]}],assessments:[],question:'',title:'Handler return',scene:'code',goal:'Accept the job',owners:['Handler'],invariants:[],unknowns:[],next:'listening',edges:[],scenarios:[]};
  console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(value)}}));
 });`,
   );
@@ -115,6 +115,9 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
     }
     const first = await open(f.input);
     assert.ok(first.board.length);
+    const pacePath = "lessons/" + first.id + "/pace";
+    assert.equal((await post(pacePath, {pace:"turbo"})).status, 400);
+    assert.ok((await post(pacePath, {pace:"slower", checks:false})).ok);
     const second = await open(f.input);
     assert.ok(second.metrics.hits > first.metrics.hits);
     assert.notEqual(second.id, first.id);
@@ -124,6 +127,9 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
       await fetch(url + "lessons/" + first.id + "/open")
     ).json();
     assert.equal(old.target.checkout, first.target.checkout);
+    assert.equal(old.pace, "slower");
+    assert.equal(old.checks, false);
+    assert.equal(second.checks, undefined);
     const edited = await post("lessons/" + first.id + "/recap", {
       version: old.card.version,
       recap: "Reviewed local recap",

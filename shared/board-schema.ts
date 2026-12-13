@@ -1,6 +1,8 @@
+import { flowStop } from "./flow";
 import { z } from "zod";
 const ids = z.array(z.string());
 const common = {
+  flow: z.array(flowStop).min(2).optional(),
   parentId: z.string().optional(),
   id: z.string().min(1),
   title: z.string(),
@@ -55,6 +57,7 @@ export const boardScene = z
     const steps = new Set(s.steps.map((p) => p.id));
     return (
       steps.size === s.steps.length &&
+      (!s.flow || s.flow.every((stop,i) => !!s.steps[stop.claim] && (stop.via === "start") === (i === 0))) &&
       s.steps.every(
         (p) =>
           p.evidence.every((id) => s.evidence.includes(id)) &&

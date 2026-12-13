@@ -1,3 +1,4 @@
+import { flowStop } from "../shared/flow";
 import { z } from "zod";
 import { output, type Output } from "./runner";
 
@@ -11,6 +12,7 @@ const prefix = z
       .enum(["give requested help", "correct", "check transfer"])
       .optional(),
     assessments: output.shape.assessments,
+    flow: z.array(flowStop).optional(),
     claims: z.array(claim).min(1),
   })
   .strict();

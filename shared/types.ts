@@ -78,6 +78,7 @@ export type Step = {
   kind?: Claim["kind"];
 };
 type SceneBase = {
+  flow?: import("./flow").FlowStop[];
   parentId?: string;
   scenarios?: { name: string; steps: string[] }[];
   id: string;
@@ -132,6 +133,8 @@ export type LessonCard = RecapContent & {
 export type DiagramFocus = { scene: string; step: string; expand: boolean };
 export type LessonAction = "answer" | "explain" | "hint" | "skip" | "research" | "prepare";
 export type Lesson = {
+  pace?: import("./flow").Pace;
+  checks?: boolean;
   partial?: Message;
   pendingTurn?: { focus?: DiagramFocus; action: LessonAction; text: string; previousState: string };
   phase?: "retrieving" | "composing" | null;

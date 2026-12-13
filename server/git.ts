@@ -482,6 +482,12 @@ export async function evidence(
           return score ? [{ index, score }] : [];
         })
         .sort((a, b) => b.score - a.score);
+      if (target.track?.trackId === "architecture-fundamentals") {
+        const section = file.endsWith("/communication-patterns.md") ? "### `demo-cd` interaction"
+          : file.endsWith("/architecture-guidelines.md") ? "## Data Ownership" : "";
+        const index = section ? lines.findIndex(line => line.trim() === section) : -1;
+        if (index >= 0) offsets.add(Math.max(0,index - 48));
+      }
       if (headings.length && headings[0].index >= 32)
         offsets.add(headings[0].index);
       for (const offset of offsets) {

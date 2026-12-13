@@ -894,3 +894,37 @@ test("expanding a node preserves the old diagram and pins the selected evidence 
   assert.ok(saved.board.some(s => s.id === original.id));
   assert.equal(saved.messages.at(-1)?.sceneId, saved.board[0].id);
 });
+
+test("Explain streams the same grounded route and pace that are committed", async () => {
+  const x = await newLesson(f.input, "Explain", "codex", "Developer");
+  x.pace = "slower";
+  save(x);
+  const done = waitEvent(x.id, "completed");
+  const value: Output = {
+    ...out,
+    learnerIntent: "answer or question",
+    flow: [
+      {owner:"API",name:"Handler",via:"start",action:"Accept",claim:0},
+      {owner:"Jobs",name:"Queue",via:"queue",action:"Enqueue",claim:0},
+      {owner:"Jobs",name:"Worker",via:"call",action:"Process",claim:1},
+    ],
+    claims:[expected,{...expected,text:"The worker processes the job.",evidence:[workerRef.id]}],
+  };
+  let preview: ReturnType<typeof publicState> | undefined;
+  startTurn(x.id, "Draw the communication flow", "answer", {
+    async *run({prompt, guided, diagram, onDelta}) {
+      assert.equal(JSON.parse(prompt).pacing.pace,"slower");
+      assert.ok(guided && !diagram);
+      onDelta!(JSON.stringify({learnerIntent:value.learnerIntent,assessments:[],flow:value.flow,claims:value.claims}));
+      preview = publicState(load(x.id));
+      yield {type:"completed",value};
+    },
+  });
+  await done;
+  const saved = load(x.id);
+  assert.equal(preview?.partial?.text,expected.text);
+  assert.equal(preview?.partial?.sceneId,preview?.board[0].id);
+  assert.deepEqual(preview?.board[0].flow,value.flow!.slice(0,2));
+  assert.deepEqual(saved.board[0].flow,preview?.board[0].flow);
+  assert.equal(saved.messages.at(-1)?.text,expected.text);
+});

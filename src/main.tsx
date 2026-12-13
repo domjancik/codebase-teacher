@@ -341,6 +341,23 @@ function App() {
     setDraft("");
     setCaption("");
   }
+  async function setPacing(settings: Pick<Lesson,"pace"|"checks">) {
+    const version = epoch.current;
+    const before = current.current;
+    if (!before) return;
+    const pending = {...before, ...settings};
+    update(pending);
+    try {
+      reconcile(await request(path("pace"), settings), version);
+    } catch (error) {
+      if (current.current === pending) update(before);
+      throw error;
+    }
+  }
+  async function teach(text:string) {
+    voice.current?.stopSpeech();
+    await request(path("turn"), {action:"answer", text});
+  }
   function submit() {
     if (!draft.trim() || setup) return;
     void act(() => command("answer", draft.trim()));
@@ -474,6 +491,8 @@ function App() {
     lastTeacher = active
       ? l.messages.filter((m) => m.role === "teacher" && !m.superseded).at(-1)
       : undefined,
+    flowMessage = active && narrow && l.board[0]?.flow && tab === "board" &&
+      (l.partial ?? lastTeacher)?.sceneId === l.board[0].id ? (l.partial ?? lastTeacher) : undefined,
     said =
       progress ||
       (lastTeacher ? excerpt(lastTeacher.text) : "") ||
@@ -639,7 +658,7 @@ function App() {
                 {(l.partial ? [...l.messages, l.partial] : l.messages).map((m) => (
                   <article
                     className={
-                      "message " + m.role + (m.superseded ? " superseded" : "")
+                      "message " + m.role + (m.superseded ? " superseded" : "") + (m.role === "teacher" && m.text.endsWith("?") ? " hasCheck" : "")
                     }
                     key={m.id}
                     data-partial={m.id === l.partial?.id || undefined}
@@ -657,7 +676,7 @@ function App() {
                       <p>{m.text}</p>
                     )}
                     {m.extended && <small>You can ask to explore any of these points in more detail.</small>}
-                    {m.sceneId && l.board.some((s) => s.id === m.sceneId && s.type === "graph") && (
+                    {m.sceneId && l.board.some((s) => s.id === m.sceneId && (s.type === "graph" || s.flow) && m !== l.partial) && (
                       <button onClick={() => {
                         setOpenScene({ id: m.sceneId! });
                         setTab("board");
@@ -718,6 +737,27 @@ function App() {
                 <div ref={end} />
               </div>
               <div className="composeArea">
+                <div className="paceTools">
+                  <label>Lesson pace
+                    <select title="Applies to future replies" value={l.pace ?? ""} onChange={e =>
+                      act(()=>setPacing({pace:e.target.value as Lesson["pace"]}))}>
+                      <option value="" disabled>Choose…</option>
+                      <option value="slower">Slower</option>
+                      <option value="comfortable">About right</option>
+                      <option value="faster">Faster</option>
+                    </select>
+                  </label>
+                  {l.target.mode === "Explain" && <label>
+                    <input type="checkbox" checked={l.checks !== false}
+                      onChange={e=>act(()=>setPacing({checks:e.target.checked}))} />
+                    Quick checks
+                  </label>}
+                </div>
+                {l.target.mode === "Explain" && <div className="paceTools">
+                  <button disabled={busy} onClick={()=>act(()=>teach("Explain that more simply, one idea at a time."))}>Simplify</button>
+                  <button disabled={busy} onClick={()=>act(()=>teach("Show me one concrete example of this idea."))}>Example</button>
+                  <button className="advance" disabled={busy} onClick={()=>act(()=>teach("Continue"))}>Continue →</button>
+                </div>}
                 {l.target.mode !== "Explain" && (
                   <div className="actions">
                     {[
@@ -858,7 +898,17 @@ function App() {
               <div className="boardScroll">
                 <div className="subject">
                   <h1>{track ? track.title : repoName}</h1>
-                  {track && <p>{track.description}</p>}
+                  {flowMessage ? (
+                    <div className="mobileFlow">
+                      <TeacherReply messageId={flowMessage.id} text={flowMessage.text}
+                        cue={spokenCue?.messageId === flowMessage.id ? spokenCue.index : undefined} />
+                      <div className="paceTools">
+                        <button onClick={() => setTab("chat")}>Reply or adjust pace</button>
+                        <button className="advance" disabled={busy}
+                          onClick={() => act(() => teach("Continue"))}>Continue →</button>
+                      </div>
+                    </div>
+                  ) : track && <p>{track.description}</p>}
                   <div className="meta">
                     <span>
                       {repoName} ·{" "}
@@ -867,13 +917,14 @@ function App() {
                     <span>{l.context}</span>
                   </div>
                   {track && track.paths.length > 0 && (
+                    <details className="trackSources"><summary>Track sources</summary>
                     <ul className="trackPaths meta" aria-label="Track paths">
                       {track.paths.map((p) => (
                         <li key={p}>
                           <code>{p}</code>
                         </li>
                       ))}
-                    </ul>
+                    </ul></details>
                   )}
                   <div className="actions">
                     <button

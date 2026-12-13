@@ -190,6 +190,16 @@ router.post("/cancel", (req, res) => {
   if (!turnId || load(res.locals.id).active === turnId) cancel(res.locals.id);
   res.json({ ok: true });
 });
+router.post("/pace", (req, res) => {
+  const settings = z.object({
+    pace: z.enum(["slower", "comfortable", "faster"]).optional(),
+    checks: z.boolean().optional(),
+  }).strict().parse(req.body);
+  const lesson = load(res.locals.id);
+  Object.assign(lesson, settings);
+  publish(lesson, "pace");
+  res.json(publicState(lesson));
+});
 router.post("/provider", (req, res) =>
   res.json(
     publicState(

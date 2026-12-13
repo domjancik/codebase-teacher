@@ -1,3 +1,4 @@
+import { Flow } from "./Flow";
 import { evidenceBasis } from "../shared/evidence";
 import { request } from "./api";
 import "./diagram.css";
@@ -106,7 +107,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
     [source, setSource] = useState(""),
     [scenario, setScenario] = useState("");
   useEffect(() => {
-    if (openScene) setManual(openScene.id);
+    if (openScene) setManual(openScene.id === l.board[0]?.id && l.board[0].flow ? "" : openScene.id);
   }, [openScene]);
   const scene = l.board.find((s) => s.id === manual) ?? l.board[0];
   useEffect(() => {
@@ -123,7 +124,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
     setScenario("");
     setZoom(false);
   }, [scene?.id, l.id]);
-  const speaking = pointerEnabled && spokenCue ? l.messages.find(m => m.id === spokenCue.messageId) : undefined;
+  const speaking = pointerEnabled && spokenCue ? (l.partial?.id === spokenCue.messageId ? l.partial : l.messages.find(m => m.id === spokenCue.messageId)) : undefined;
   const track = useMemo(() => speaking && scene ? pointerTrack(speaking, scene, l.evidence, l.target.head) : undefined,
     [speaking, scene, l.evidence, l.target.head]);
   const target = spokenCue && track ? track.get(spokenCue.index) : undefined;
@@ -148,7 +149,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
   }, [play, scene?.id, scenario]);
   const shownStep = visibleSteps[step]?.id;
   useEffect(() => {
-    if (!scene || !shownStep) return;
+    if (!scene || !shownStep || scene.id === l.partial?.sceneId) return;
     const timer = setTimeout(
       () =>
         void request("lessons/" + l.id + "/view", {
@@ -244,7 +245,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
         >
           {l.board.map((s) => (
             <option key={s.id} value={s.id}>
-              {plain(s.title)} · {s.type}
+              {plain(s.title)} · {s.flow ? "flow" : s.type}
             </option>
           ))}
         </select>
@@ -263,7 +264,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
       <div className="scene">
         <div className="kicker">
           <Workflow size={14} />
-          {scene.type} scene <span>· {scene.freshness}</span>
+          {scene.flow ? "Communication flow" : scene.type+" scene"} <span>· {scene.freshness}</span>
         </div>
         <h2>
           <Inline text={scene.title} />
@@ -322,7 +323,13 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
             />
           </>
         )}
-        {code ? (
+        {scene.flow ? (
+          <Flow scene={scene} active={current?.id} pointer={focus?.stepId}
+            select={id => {
+              const index = visibleSteps.findIndex(s => s.id === id);
+              if (index >= 0) { setStep(index); setPlay(false); setSource(visibleSteps[index].evidence[0]); }
+            }} />
+        ) : code ? (
           <Source e={code} focus={focus} />
         ) : (
           <div className={"steps " + scene.type}>

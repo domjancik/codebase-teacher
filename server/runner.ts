@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { flowStop } from "../shared/flow";
 import { z } from "zod";
 import { config, root, worker, type Provider } from "./config";
 import { command, CommandError } from "./process";
@@ -54,6 +55,10 @@ export const output = z
     next: z.enum(["listening", "prediction", "clarify", "open"]),
   })
   .strict();
+export const guidedOutput = output.extend({
+  flow: z.array(flowStop),
+  assessments: output.shape.assessments.max(0),
+});
 const diagramOutput = output.extend({
   scene: z.literal("graph"),
   claims: z.array(claimSchema.extend({ node: z.string().min(1) })).min(1),
@@ -69,6 +74,7 @@ const steeringFields = {
   updatedDirections: z.string().max(600).nullable(),
 };
 export type Output = Omit<z.infer<typeof output>, "claims" | "edges"> & {
+  flow?: z.infer<typeof flowStop>[];
   learnerIntent?: z.infer<typeof steeringFields.learnerIntent>;
   updatedDirections?: string | null;
   coachingMove?: z.infer<typeof coachingMove>;
@@ -147,7 +153,7 @@ export type RunEvent =
   | { type: "failed"; reason: string };
 export interface TeachingRunner {
   run(
-    request: { prompt: string; diagram?: boolean; coaching?: boolean; steering?: boolean; onDelta?: (delta: string) => void },
+    request: { prompt: string; guided?: boolean; diagram?: boolean; coaching?: boolean; steering?: boolean; onDelta?: (delta: string) => void },
     signal: AbortSignal,
   ): AsyncGenerator<RunEvent>;
 }
@@ -156,17 +162,17 @@ export function runner(
   bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
 ): TeachingRunner {
   return {
-    async *run({ prompt, diagram, coaching, steering, onDelta }, signal) {
+    async *run({ prompt, guided, diagram, coaching, steering, onDelta }, signal) {
       yield { type: "started" };
       try {
-        const baseSchema = diagram ? diagramOutput : coaching ? coachingOutput : output;
+        const baseSchema = diagram ? diagramOutput : coaching ? coachingOutput : guided ? guidedOutput : output;
         const resultSchema = steering ? baseSchema.extend(steeringFields) : baseSchema;
         const schema = jsonSchema(resultSchema);
         // Place teaching intent and feedback before claims so each streamed
         // block can be checked against its mode before displaying it.
         if (onDelta && "properties" in schema) {
           const props = schema.properties!;
-          const order = ["learnerIntent", "coachingMove", "assessments", "claims"];
+          const order = ["learnerIntent", "coachingMove", "assessments", "flow", "claims"];
           schema.properties = Object.fromEntries([...order, ...Object.keys(props)]
             .filter(name => Object.hasOwn(props, name)).map(name => [name, props[name]]));
         }
