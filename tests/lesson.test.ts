@@ -928,3 +928,33 @@ test("Explain streams the same grounded route and pace that are committed", asyn
   assert.deepEqual(saved.board[0].flow,preview?.board[0].flow);
   assert.equal(saved.messages.at(-1)?.text,expected.text);
 });
+
+test("Explain checklist follows delivered claims across detours, pacing and revisions", async()=>{
+  const {lessonProgress}=await import("../shared/progress");
+  const x=await newLesson({...f.input,baseRef:null},"Explain","codex","Developer");
+  x.target.track={trackId:"application-shell",repositoryId:"dashboard",paths:["src"],title:"Dashboard",description:"Boot and routes"};
+  x.pace="slower";
+  save(x);
+  const topics=lessonProgress(x)!.topics;
+  async function step(text:string, index:number, revises?:string) {
+    const done=waitEvent(x.id,"completed");
+    const next=lessonProgress(load(x.id))!.next;
+    startTurn(x.id,text,"answer",{
+      async *run({prompt,tracked}){
+        assert.ok(tracked);
+        if(!revises)assert.equal(JSON.parse(prompt).checklist.next,next);
+        yield {type:"completed",value:{...out,flow:[],learnerIntent:"answer or question",claims:[expected,expected],
+          coverage:[{topic:topics[index]??"Unknown",claim:0},{topic:topics[1],claim:1}]}};
+      }
+    },revises);
+    await done;
+    return lessonProgress(load(x.id))!;
+  }
+  assert.equal((await step("Continue",0)).count,1);
+  assert.equal((await step("A side question",99)).count,1);
+  assert.equal((await step("What about layout?",2)).next,topics[1]);
+  assert.equal((await step("Continue",1)).next,undefined);
+  const last=load(x.id).messages.filter(m=>m.role==="learner").at(-1)!;
+  assert.equal((await step("Just a detour",99,last.id)).next,topics[1]);
+  assert.equal(lessonProgress(l),undefined);
+});

@@ -60,6 +60,9 @@ export const guidedOutput = output.extend({
   flow: z.array(flowStop),
   assessments: output.shape.assessments.max(0),
 });
+export const trackedOutput = guidedOutput.extend({
+  coverage:z.array(z.object({topic:z.string(),claim:z.number().int()}))
+});
 const diagramOutput = output.extend({
   scene: z.literal("graph"),
   claims: z.array(claimSchema.extend({ node: z.string().min(1) })).min(1),
@@ -76,6 +79,7 @@ const steeringFields = {
   updatedDirections: z.string().max(600).nullable(),
 };
 export type Output = Omit<z.infer<typeof output>, "claims" | "edges"> & {
+  coverage?: {topic:string;claim:number}[];
   flow?: z.infer<typeof flowStop>[];
   demonstration?: Demonstration | null;
   learnerIntent?: z.infer<typeof steeringFields.learnerIntent>;
@@ -156,7 +160,7 @@ export type RunEvent =
   | { type: "failed"; reason: string };
 export interface TeachingRunner {
   run(
-    request: { prompt: string; guided?: boolean; diagram?: boolean; coaching?: boolean; steering?: boolean; onDelta?: (delta: string) => void },
+    request: { prompt: string; guided?: boolean; tracked?: boolean; diagram?: boolean; coaching?: boolean; steering?: boolean; onDelta?: (delta: string) => void },
     signal: AbortSignal,
   ): AsyncGenerator<RunEvent>;
 }
@@ -165,10 +169,10 @@ export function runner(
   bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
 ): TeachingRunner {
   return {
-    async *run({ prompt, guided, diagram, coaching, steering, onDelta }, signal) {
+    async *run({ prompt, guided, tracked, diagram, coaching, steering, onDelta }, signal) {
       yield { type: "started" };
       try {
-        const baseSchema = diagram ? diagramOutput : coaching ? coachingOutput : guided ? guidedOutput : output;
+        const baseSchema = diagram ? diagramOutput : coaching ? coachingOutput : tracked ? trackedOutput : guided ? guidedOutput : output;
         const resultSchema = steering ? baseSchema.extend(steeringFields) : baseSchema;
         const schema = jsonSchema(resultSchema);
         // Place teaching intent and feedback before claims so each streamed

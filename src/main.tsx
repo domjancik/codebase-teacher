@@ -1,3 +1,5 @@
+import {lessonProgress} from "../shared/progress";
+import {LessonProgress} from "./LessonProgress";
 import { InvestigationBoard } from "./Investigation";
 import { definition } from "./glossary";
 import { evidenceBasis } from "../shared/evidence";
@@ -528,6 +530,9 @@ function App() {
     captioned = active && !!voiceStatus && captions,
     captionText = spokenCue?.text || caption || said,
     presented = active && !narrow && !minimised;
+  const checklist=active && !l.investigation ? lessonProgress(l) : undefined;
+  const progressView=checklist && <LessonProgress key={l?.id} progress={checklist} busy={busy}
+    advance={()=>void act(()=>teach("Continue"))} recap={()=>void act(()=>openPanel("recap"))}/>;
   const micToggle = (
     <>
     {(!voiceStatus || listenOnly) && (
@@ -688,6 +693,7 @@ function App() {
           </div>
           <main className={"split mobile-" + tab}>
             <aside className="rail">
+              {progressView}
               <div className="conversation" aria-live="polite">
                 {(l.partial ? [...l.messages, l.partial] : l.messages).map((m) => (
                   <article
@@ -795,7 +801,7 @@ function App() {
                 {l.target.mode === "Explain" && <div className="paceTools">
                   <button disabled={busy} onClick={()=>act(()=>teach("Explain that more simply, one idea at a time."))}>Simplify</button>
                   <button disabled={busy} onClick={()=>act(()=>teach("Show me one concrete example of this idea."))}>Example</button>
-                  <button className="advance" disabled={busy} onClick={()=>act(()=>teach("Continue"))}>Continue →</button>
+                  {!checklist && <button className="advance" disabled={busy} onClick={()=>act(()=>teach("Continue"))}>Continue →</button>}
                 </div>}
                 {l.target.mode !== "Explain" && (
                   <div className="actions">
@@ -935,6 +941,7 @@ function App() {
               }}
             />
             <section className={"board" + (presented ? " presented" : "")}>
+              {narrow && progressView}
               <div className="boardScroll">
                 {l.investigation?<InvestigationBoard key={l.id+l.investigation.reports.length} lesson={l} resume={()=>switchView("resume")}/>:<>
                 <div className="subject">
@@ -945,8 +952,8 @@ function App() {
                         cue={spokenCue?.messageId === flowMessage.id ? spokenCue.index : undefined} />
                       <div className="paceTools">
                         <button onClick={() => setTab("chat")}>Reply or adjust pace</button>
-                        <button className="advance" disabled={busy}
-                          onClick={() => act(() => teach("Continue"))}>Continue →</button>
+                        {!checklist && <button className="advance" disabled={busy}
+                          onClick={() => act(() => teach("Continue"))}>Continue →</button>}
                       </div>
                     </div>
                   ) : track && <p>{track.description}</p>}

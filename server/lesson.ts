@@ -1,3 +1,4 @@
+import { lessonProgress } from "../shared/progress";
 import { investigate, wantsInvestigation } from "./investigation";
 import { memory, memoryScope, reviewRanges, learningContext, recordAttempt } from "./memory";
 import { architectureIntro, pacedReply, pacing } from "./pacing";
@@ -16,7 +17,7 @@ import {
   runner,
   skill,
   output,
-  guidedOutput,
+  guidedOutput, trackedOutput,
   jsonSchema,
   type Output,
   type TeachingRunner,
@@ -711,7 +712,10 @@ export function startTurn(
         .slice(-16)
         .map(({ role, text }) => ({ role, text }));
       const lastLearnerText = history.filter((m) => m.role === "learner").at(-1)?.text || "";
-      const gitQuery = text || lastLearnerText || l.target.track?.description || "";
+      const progress = lessonProgress(l);
+      const advance = !focus && ((!text && action==="explain") ||
+        (action==="answer" && /^(?:please )?(?:continue|next(?: topic| step)?|go on|keep going|resume the lesson)[.!?]*$/i.test(text.trim())));
+      const gitQuery = (advance && progress?.next) || text || lastLearnerText || l.target.track?.description || "";
       const utterance = text;
       const steering = !!utterance && action === "answer";
       const declineDiagram =
@@ -746,7 +750,7 @@ export function startTurn(
       );
       let diagramSources: EvidenceRef[] = [];
       const refocus = steering && /\b(?:focus on|stay (?:with|on)|go back to|switch to|zoom in on|walk me through)\b/i.test(utterance);
-      if (guides || seekContext || needsGit || diagram || refocus || (course && steering)) {
+      if ((progress && advance) || guides || seekContext || needsGit || diagram || refocus || (course && steering)) {
         const reads: Promise<EvidenceRef[]>[] = [];
         if (seekContext) {
           const subject = query + " Repository " + l.target.repo +
@@ -816,10 +820,19 @@ export function startTurn(
         claims:[], assessments:[], flow:[], owners:[], invariants:[], unknowns:[], edges:[], scenarios:[],
       } : !cards.length && guided && !focus && !adapter && !standingDirections
         ? architectureIntro(l, bundle, text) : undefined;
+      const tracked = !!progress && guided;
+      const replySchema = tracked ? trackedOutput : guided ? guidedOutput : output;
       const payload = {
         task: privatePass ? "Build the private reference model." : requested,
         ...(guided ? {
           pacing: pace.instructions,
+          ...(progress && {checklist:{
+            topics:progress.topics,covered:[...progress.covered],next:progress.next??null,
+            instruction: (advance && progress.next
+              ? "Teach the next listed topic now, even after a detour. Start with its key point in the first claim. If evidence is missing, explain the gap."
+              : progress.next ? "Answer the student directly. Keep the next topic pending until taught." : "All topics covered. Answer follow-ups or summarize on Continue.") +
+            " In coverage, give the exact topic title and zero-based index of the sourced claim that completes its explanation. Use [] for partial coverage, mentions, questions, missing evidence and unrelated follow-ups. Coverage measures material presented, independent of learner mastery."
+          }}),
           previousFlow: l.board[0]?.flow,
           ...(routeRequest && {visualRequest: "Draw the requested route in flow. If a link is missing, explain where the evidence ends."}),
           ...(declineDiagram && {visualRequest: "Leave flow empty."}),
@@ -931,7 +944,7 @@ export function startTurn(
           "reference/2",
           l.provider === "codex" && [config.runner.codexModel, config.runner.codexEffort],
           hash(skill),
-          jsonSchema(guided ? guidedOutput : output),
+          jsonSchema(replySchema),
           l.provider,
           l.target.checkout,
           payload,
@@ -945,7 +958,7 @@ export function startTurn(
       for (;;) {
         if (intro && request === prompt) out = intro;
         else if (prior && request === prompt)
-          out = (guided ? guidedOutput : output).parse(JSON.parse(prior.toString()));
+          out = replySchema.parse(JSON.parse(prior.toString()));
         else {
           out = undefined;
           // Only complete, sourced blocks may leave the worker. External sources
@@ -973,7 +986,7 @@ export function startTurn(
             publish(load(id), "partial", turn);
           }) : undefined;
           for await (const event of (adapter ?? runner(l.provider)).run(
-            { prompt: request, diagram, guided, coaching, steering, onDelta },
+            { prompt: request, diagram, guided, tracked, coaching, steering, onDelta },
             controller.signal,
           )) {
             if (!valid()) return;
@@ -1069,6 +1082,14 @@ export function startTurn(
         ];
         msg(current, "teacher", accepted.reply, ids, turn);
         const reply = current.messages.at(-1)!;
+        if (tracked && progress && !due && !focus && out.next!=="clarify") {
+          const coverage = intro ? [{topic:progress.topics[text ? 1 : 0],claim:out.claims.length-1}] : out.coverage??[];
+          reply.coveredTopics = [...new Set(coverage.filter(({topic,claim})=>{
+            const c=out.claims[claim];
+            return progress.topics.includes(topic) && c && c.kind!=="unresolved" &&
+              c.evidence.some(key=>bundle.some(e=>e.id===key && e.kind!=="context"));
+          }).map(row=>row.topic))];
+        }
         if (due) reply.reviewId = due.id;
         reply.assessments = out.assessments;
         if (out.claims.length > 12 || out.assessments.length > 10 || accepted.reply.length > 4000)

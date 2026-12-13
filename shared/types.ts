@@ -97,6 +97,7 @@ export type BoardScene = SceneBase &
     | { type: "comparison" }
   );
 export type Message = {
+  coveredTopics?: string[];
   reviewId?: string;
   failure?: boolean;
   extended?: boolean;

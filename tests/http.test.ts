@@ -28,7 +28,7 @@ if(process.argv[2]!=='exec')process.exit(1);
 let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
  const p=JSON.parse(data.slice(data.lastIndexOf('\\n\\n{"task"')+2));
  const source=p.evidence.find(e=>e.kind==='code'&&e.path.endsWith('handler.ts'));
- const value={...(p.pacing && {flow:[]}),...(p.steering && {learnerIntent:"answer or question",updatedDirections:null,demonstration:null}),claims:[{text:'The handler awaits enqueue before returning 202.',kind:'implemented',evidence:[source.id]}],assessments:[],question:'',title:'Handler return',scene:'code',goal:'Accept the job',owners:['Handler'],invariants:[],unknowns:[],next:'listening',edges:[],scenarios:[]};
+ const value={...(p.checklist && {coverage:[{topic:p.checklist.next,claim:0}]}),...(p.pacing && {flow:[]}),...(p.steering && {learnerIntent:"answer or question",updatedDirections:null,demonstration:null}),claims:[{text:'The handler awaits enqueue before returning 202.',kind:'implemented',evidence:[source.id]}],assessments:[],question:'',title:'Handler return',scene:'code',goal:'Accept the job',owners:['Handler'],invariants:[],unknowns:[],next:'listening',edges:[],scenarios:[]};
  if(p.latestLearnerMessage==='The handler waits for enqueue.') value.demonstration={
    topic:'Handler response',skill:'The handler waits for enqueue before returning 202.',question:'What happens before the handler returns?',
    learnerQuote:p.latestLearnerMessage,sourceQuote:'await queue.enqueue(job)',evidenceId:source.id,previousId:p.reviewing||null,result:'recalled'
@@ -208,6 +208,7 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
     const entry = (await (await fetch(url + "catalog")).json()).repositories[0];
     const track = { repositoryId: entry.id, trackId: entry.tracks[0].id };
     const focused = await open(other.input, track);
+    assert.deepEqual(focused.messages.at(-1).coveredTopics, ["Scope of the change"]);
     assert.equal(focused.target.track.title, "Billing routes and storage");
     assert.ok(
       focused.evidence.every((e: { path: string }) =>

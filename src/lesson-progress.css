@@ -1,0 +1,68 @@
+.lessonProgress {
+  background: var(--paper);
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-ui);
+  max-height: 40vh;
+  overflow: auto;
+  flex: none;
+}
+.lessonProgress summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 600;
+}
+.lessonProgress .topicMeter {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0;
+}
+.topicMeter i {
+  flex: 1;
+  height: 5px;
+  background: var(--line);
+  border-radius: 4px;
+}
+.topicMeter .covered {
+  background: var(--green);
+}
+.lessonProgress div,
+.lessonProgress li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lessonProgress div {
+  justify-content: space-between;
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding-top: 4px;
+}
+.lessonProgress button {
+  background: var(--deep);
+  color: white;
+  border-radius: 8px;
+  padding: 7px 11px;
+  white-space: nowrap;
+}
+.lessonProgress ol {
+  padding: 0;
+  margin: 8px 0;
+}
+.lessonProgress li {
+  padding: 6px;
+  color: var(--soft);
+  border-radius: 6px;
+}
+.lessonProgress li[aria-current] {
+  background: var(--tint);
+  font-weight: 600;
+}
+.lessonProgress li span {
+  width: 16px;
+  color: var(--green);
+}
+.lessonProgress li small {
+  margin-left: auto;
+}
