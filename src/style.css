@@ -1579,3 +1579,32 @@ button.saveConcept {
 .practice { margin-bottom: 16px; background: var(--tint); padding: 12px; border-radius: 10px; }
 .practice summary { cursor: pointer; font-size: var(--fs-ui); font-weight: 600; }
 .practice p { margin-top: 6px; }
+
+.tangents {
+  margin: -4px 0 22px 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+.tangents strong, .tangents button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--green);
+}
+.tangents strong {
+  font-size: var(--fs-meta);
+  margin-bottom: 4px;
+}
+.tangents button {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 7px 9px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border-color: transparent;
+}
+.tangents button svg { flex-shrink: 0; }
+.tangents button:is(:hover, :focus-visible) { background: var(--tint); }

@@ -144,6 +144,7 @@ export type Concept = { messageId: string; cue: number; start: number; term: str
 export type Lesson = {
   investigation?: Investigation;
   reportCount?: number;
+  tangents?: { after?: string; id: string; title: string }[];
   concepts?: Concept[];
   pace?: import("./flow").Pace;
   checks?: boolean;
@@ -187,6 +188,7 @@ export type Finding = {
   evidence: string[];
 };
 export type InvestigationReport = {
+  after?: string;
   id: string;
   title: string;
   findings: Finding[];

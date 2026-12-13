@@ -603,6 +603,7 @@ function startInvestigation(id: string, text: string, retry: boolean) {
         text: summary,
         evidence: report.sources.map((s) => s.id),
       });
+      report.after = current.messages.at(-1)?.id;
       current.investigation!.reports.push(report);
       current.active = null;
       delete current.pendingTurn;
@@ -1194,12 +1195,31 @@ export async function refresh(id: string) {
   publish(current, "refresh");
   return current;
 }
+function investigationLinks(l: Lesson) {
+  const thread = l.investigation;
+  if (!thread || thread.open) return;
+  // Older reports have no anchor. Match the question to the lesson timeline.
+  const asked = new Map<string, number>();
+  let time: number | undefined;
+  for (const m of thread.messages) {
+    if (m.role === "learner") time = m.time;
+    else asked.set(m.id, time ?? m.time);
+  }
+  return thread.reports.map(({ id, title, after }) => {
+    const when = asked.get(id) ?? Infinity;
+    const anchor = l.messages.find(m => m.id === after) ??
+      l.messages.slice().reverse().find(m => m.time <= when);
+    return { id, title, after: anchor?.id };
+  });
+}
+
 export function publicState(l: Lesson) {
   const hidden = l.target.mode !== "Explain" && !l.board.length;
   const { model, pendingTurn, ...state } = l;
   const job = jobs.get(l.id);
   return {
     ...state,
+    tangents: investigationLinks(l),
     reportCount:l.investigation?.reports.length??0,
     investigation:l.investigation?.open?{...l.investigation,checkpoint:undefined,messages:[]}:undefined,
     messages:l.investigation?.open?[...l.messages,...l.investigation.messages]:l.messages,

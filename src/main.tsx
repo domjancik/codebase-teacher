@@ -138,6 +138,8 @@ function App() {
     draftBeforeRevision = useRef(""),
     navigation = useRef(0),
     panelVersion = useRef(0),
+    wasInvestigating = useRef(false),
+    tangent = useRef<string | undefined>(undefined),
     end = useRef<HTMLDivElement>(null),
     composer = useRef<HTMLTextAreaElement>(null),
     // The microphone level feeds the 3D teacher through a ref, so a level
@@ -177,6 +179,7 @@ function App() {
     level.current = 0;
   }
   function enter(next: Lesson, params?: URLSearchParams) {
+    tangent.current = undefined;
     const requested = params?.get("tab");
     const selected = requested==="chat" || requested==="board" ? requested :
       next.target.mode === "Explain" && !next.messages.at(-1)?.reviewId ? "board" : "chat";
@@ -315,8 +318,21 @@ function App() {
     });
   }, [l?.id, setup, lessonVersion]);
   useEffect(() => {
+    const opening = !!l?.investigation;
+    const id = opening !== wasInvestigating.current && tangent.current;
+    if (l && !opening && wasInvestigating.current) lessonFields(l.id, {report:undefined});
+    wasInvestigating.current = opening;
+    if (id) {
+      const target = document.getElementById((l?.investigation ? "reply-" : "tangent-") + id);
+      if (!l?.investigation) tangent.current = undefined;
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        target.focus({ preventScroll: true });
+        return;
+      }
+    }
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [l?.messages.length, l?.partial?.id]);
+  }, [l?.messages.length, l?.partial?.id, !!l?.investigation]);
   // Short reactions to what just happened: a verdict on the learner's answer,
   // or a new scene on the board. Opening a lesson does not trigger one.
   useEffect(() => {
@@ -399,11 +415,20 @@ function App() {
       if (version === epoch.current) setErr((e as Error).message);
     }
   }
-  function switchView(destination:"reports"|"resume"){
-    if(destination==="reports")setTab("board");
+  function switchView(destination:"reports"|"resume", reportId?: string){
+    if(destination==="reports") tangent.current = reportId;
+    else if(tangent.current) setTab("chat");
     const version=epoch.current;
     voice.current?.stopSpeech();
-    void act(async()=>{ reconcile(await request<Lesson>(path(destination),{}),version); });
+    void act(async()=>{
+      try {
+        const next = await request<Lesson>(path(destination),{});
+        if (reconcile(next,version) && destination==="reports") setTab("board");
+      } catch (error) {
+        if (version === epoch.current && destination==="reports") tangent.current = undefined;
+        throw error;
+      }
+    });
   }
   function boardContext() {
     const params=new URLSearchParams(location.search);
@@ -602,6 +627,17 @@ function App() {
     captioned = active && !!voiceStatus && captions,
     captionText = spokenCue?.text || caption || said,
     presented = active && !narrow && !minimised;
+  function tangentLinks(after?: string) {
+    const links = l?.tangents?.filter(t => t.after === after);
+    if (!links?.length) return null;
+    return <div role="group" className="tangents" aria-label="Saved investigation">
+      <strong><GitBranch size={14}/> Investigation</strong>
+      {links.map(t => <button key={t.id} id={"tangent-"+t.id}
+        disabled={busy || !!revises} onClick={()=>switchView("reports",t.id)}>
+        <span>{t.title}</span><ArrowRight size={15}/>
+      </button>)}
+    </div>;
+  }
   const checklist=active && !l.investigation ? lessonProgress(l) : undefined;
   const progressView=checklist && <LessonProgress key={l?.id} progress={checklist} busy={busy}
     advance={()=>void act(()=>teach("Continue"))} recap={()=>void act(()=>openPanel("recap"))}/>;
@@ -769,12 +805,13 @@ function App() {
             <aside className="rail">
               {progressView}
               <div className="conversation" aria-live="polite">
+                {tangentLinks()}
                 {(l.partial ? [...l.messages, l.partial] : l.messages).map((m) => (
-                  <article
+                  <React.Fragment key={m.id}>
+                  <article id={"reply-"+m.id} tabIndex={-1}
                     className={
                       "message " + m.role + (m.superseded ? " superseded" : "") + (m.role === "teacher" && m.text.endsWith("?") ? " hasCheck" : "")
                     }
-                    key={m.id}
                     data-partial={m.id === l.partial?.id || undefined}
                   >
                     <span className="srOnly">
@@ -849,6 +886,8 @@ function App() {
                         </button>
                       )}
                   </article>
+                  {tangentLinks(m.id)}
+                  </React.Fragment>
                 ))}
                 {busy && !l.partial && <p className="thinking">{progress}</p>}
                 <div ref={end} />
@@ -994,7 +1033,7 @@ function App() {
             <section className={"board" + (presented ? " presented" : "")}>
               {narrow && progressView}
               <div className="boardScroll">
-                {l.investigation?<InvestigationBoard key={lessonVersion} lesson={l} resume={()=>switchView("resume")}/>:<>
+                {l.investigation?<InvestigationBoard initialReport={tangent.current} key={lessonVersion} lesson={l} resume={()=>switchView("resume")}/>:<>
                 <details className="subject" open={!l.board.length}>
                   <summary>{track?.title??repoName} · {l.context}</summary>
                   <h1>{track ? track.title : repoName}</h1>

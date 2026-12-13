@@ -33,18 +33,22 @@ function Sources({
 export function InvestigationBoard({
   lesson,
   resume,
+  initialReport,
 }: {
   lesson: Lesson;
   resume: () => void;
+  initialReport?: string;
 }) {
   const { pins, reports } = lesson.investigation!;
   const [selection, select] = useState(() => ({
     count: reports.length,
-    id: new URLSearchParams(location.search).get("report"),
+    id: initialReport ?? new URLSearchParams(location.search).get("report"),
   }));
   const selected = selection.count === reports.length ? selection.id : null;
   const report = reports.find((r) => r.id === selected) ?? reports.at(-1);
   useEffect(() => {
+    const board = document.querySelector(".boardScroll");
+    if (board) board.scrollTop = 0;
     lessonFields(lesson.id, {
       report: report?.id,
       scene: undefined,

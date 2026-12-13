@@ -38,7 +38,11 @@ let releaseProvider;
 const providerGate = new Promise((resolve) => {
   releaseProvider = resolve;
 });
+const reports = ["Dev image tag", "Production rollout"].map((title,i)=>({
+  id:"report-"+i, title, findings:[], sources:[], proposals:[], unknowns:[]
+}));
 const second = {
+  tangents: reports.map(({id,title})=>({id,title,after:"opener"})),
   ...lesson,
   id: "beta",
   target: { ...lesson.target, repo: "another" },
@@ -72,6 +76,13 @@ await p.route("**/*", async (r) => {
     await providerGate;
     return r.fulfill({ json: { ...lesson, provider: "claude", seq: 100 } });
   }
+  if (path.endsWith("/beta/reports"))
+    return r.fulfill({json:{...second,seq:2,tangents:undefined,
+      investigation:{pins:[],reports},
+      messages:[...second.messages,...reports.map(r=>({...lesson.messages[0],id:r.id,text:r.title+" answer"}))]
+    }});
+  if (path.endsWith("/beta/resume"))
+    return r.fulfill({json:{...second,seq:3}});
   if (path.endsWith("/open"))
     return r.fulfill({ json: path.includes("/beta/") ? second : lesson });
 
@@ -432,6 +443,13 @@ try {
   await p.goForward();
   await p.waitForFunction(()=>localStorage.getItem("teacher.lesson")==="beta");
   await p.getByText("Second lesson",{exact:true}).first().waitFor();
+  await p.getByRole("button",{name:"Dev image tag"}).click();
+  await p.getByRole("heading",{name:"Dev image tag"}).waitFor();
+  assert.equal(new URL(p.url()).searchParams.get("report"),"report-0");
+  await p.locator(".inquiry").getByText("Resume lesson").click();
+  await p.locator("#tangent-report-0").waitFor();
+  await p.waitForFunction(()=>document.activeElement.id==="tangent-report-0");
+  assert.equal(new URL(p.url()).searchParams.has("report"),false);
   failure = 403;
   await emit();
   await p.getByText("Simulated failure").waitFor();

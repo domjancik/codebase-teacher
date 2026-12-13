@@ -165,6 +165,12 @@ test("investigation pins two repos, validates references, retries and resumes th
   );
   startTurn(id, "resume lesson", "answer");
   assert.equal(publicState(load(id)).investigation, undefined);
+  const snapshot = load(id);
+  const links = [report, follow].map(({ id, title }) => ({ id, title, after: "q" }));
+  assert.deepEqual(publicState(snapshot).tangents, links);
+  delete snapshot.investigation!.reports[0].after;
+  snapshot.messages.push({ ...snapshot.messages[0], id: "later", time: Date.now()+1 });
+  assert.deepEqual(publicState(snapshot).tangents, links);
   for (const k of [
     "messages",
     "model",
