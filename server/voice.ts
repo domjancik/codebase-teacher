@@ -8,7 +8,7 @@ import { hash } from "./git";
 const pending = new Map<string, string>();
 const sockets = new Map<
   string,
-  { socket: WebSocket; token: string; close: () => void; approvedPlayback?: string }
+  { socket?: WebSocket; token: string; close: () => void; approvedPlayback?: string }
 >();
 function key() {
   if (!process.env.OPENAI_API_KEY)
@@ -19,6 +19,12 @@ export function closeVoice(id: string, token?: string) {
   if (!token || pending.get(id) === token) pending.delete(id);
   const current = sockets.get(id);
   if (current && (!token || current.token === token)) current.close();
+}
+export function connectPlayback(id: string, token: string) {
+  key();
+  closeVoice(id);
+  sockets.set(id, { token, close: () => { sockets.delete(id); } });
+  return { listenOnly: true };
 }
 export async function connect(l: Lesson, sdp: string, token: string) {
   const headers = {
@@ -145,7 +151,7 @@ export async function connect(l: Lesson, sdp: string, token: string) {
 export async function speechAudio(l: Lesson, messageId: string, signal: AbortSignal, cue?: number, token?: string) {
   const connection = sockets.get(l.id);
   if (cue !== undefined && (!connection || connection.token !== token))
-    throw Error("Reconnect the microphone to play this reply.");
+    throw Error("Reconnect voice to play this reply.");
   // The router checks freshness on every request. Force revalidation at the
   // start of each playback, as for the whole-message speech endpoint.
   if (cue === undefined || cue === 0 || connection?.approvedPlayback !== messageId) {

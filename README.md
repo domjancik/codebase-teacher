@@ -54,7 +54,9 @@ Setup instructions are available in the [Unblocked MCP guide](https://docs.getun
 
 ## Voice
 
-On narrow screens, the microphone is beside the teacher above the **Conversation** and **Board** tabs. Once connected, the captions toggle appears there too.
+Choose **Listen only** to type your questions and hear the teacher’s replies. It reads the latest reply and keeps captions, highlighting and playback controls available. The browser skips microphone access entirely. Select **Stop audio** to return to text or to switch to the microphone.
+
+On narrow screens, **Listen only** and the microphone are beside the teacher above the **Conversation** and **Board** tabs. Once connected, the captions toggle appears there too.
 
 Set `OPENAI_API_KEY` in the server environment or the repository’s `.env`, then restart the server. The app sends browser microphone audio to GPT-Live over WebRTC. The local server negotiates the connection and attaches a control WebSocket. The long-lived key stays on the server and is removed from the environments of Git, CLI and MCP subprocesses.
 
@@ -100,7 +102,7 @@ npm run test:calibrate
 npm run smoke:browser
 ```
 
-`smoke` checks cancellation and structured replies on both real CLIs. `test:calibrate` prints twelve real replies and the expected assessment for manual review. `CALIBRATION_CASE=11` runs only the missing-ticket case. The browser smoke uses installed Google Chrome, the OpenAI voice key, and Codex. Set `MIC_WAV` to an absolute path to a synthetic spoken WAV to test two automatic submissions and interruptions during teacher playback. Set `EXPECT_DELEGATION=1` with a recording that asks the teacher to look up a source to also require a provider client-delegation event. Chrome supplies the simulated microphone. No physical microphone is needed.
+`smoke` checks cancellation and structured replies on both real CLIs. `test:calibrate` prints twelve real replies and the expected assessment for manual review. `CALIBRATION_CASE=11` runs only the missing-ticket case. The browser smoke uses installed Google Chrome, the OpenAI voice key, and Codex. Set `LISTEN_ONLY=1` to check spoken feedback with microphone access blocked. Set `MIC_WAV` to an absolute path to a synthetic spoken WAV to test two automatic submissions and interruptions during teacher playback. Set `EXPECT_DELEGATION=1` with a recording that asks the teacher to look up a source to also require a provider client-delegation event. Chrome supplies the simulated microphone. No physical microphone is needed.
 
 During implementation, both CLIs returned structured replies and cancelled successfully. The synthetic browser run negotiated WebRTC and the server control connection, played the proactive question, received a client-delegation event and speech captions, interrupted playback, switched to a typed answer, received a sourced correction, and restored the recap after reload. The twelve live calibration turns covered both providers. In the missing-ticket case, a follow-up run requested the ticket link and classified its intent as unverifiable.
 

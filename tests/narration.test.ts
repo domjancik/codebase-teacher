@@ -15,7 +15,7 @@ test("a validated prefix can pause, resume and extend into the final answer", as
     load() {}
   }
   for (const [name, value] of Object.entries({
-    Audio: Clip, RTCPeerConnection: class { remoteDescription = {}; },
+    Audio: Clip, fetch: async () => Response.json({listenOnly:true}),
   })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true });
@@ -26,6 +26,7 @@ test("a validated prefix can pause, resume and extend into the final answer", as
   const noop = () => {};
   const voice = new LessonVoice("lesson", noop, noop, noop, noop, noop,
     c => captions.push(c), p => playback.push(p));
+  await voice.open(true);
   voice.follow("a", "One.", true);
   voice.pause();
   voice.follow("a", "One. Two.", true);

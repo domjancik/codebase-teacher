@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fixture } from "./fixture";
+const listenOnly = process.env.LISTEN_ONLY === "1";
 const temp = mkdtempSync(path.join(tmpdir(), "teacher-browser-")),
   f = fixture(),
   port = 45291,
@@ -75,7 +76,7 @@ try {
         document.documentElement.dataset.playerPaused = "true";
     };
   });
-  if (process.env.MIC_WAV) {
+  if (!listenOnly && process.env.MIC_WAV) {
     // Feed the recording into a real outgoing WebRTC track while the teacher is speaking.
     await p.addInitScript((wav) => {
       navigator.mediaDevices.getUserMedia = async () => {
@@ -119,20 +120,29 @@ try {
     .first()
     .waitFor();
   console.log("Pinned target and proactive teach-back verified");
-  await p.getByTitle("Connect microphone").click();
+  if (listenOnly) {
+    await ctx.clearPermissions();
+    await p.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        document.documentElement.dataset.micRequested = "yes";
+        throw Error("Microphone blocked");
+      };
+    });
+  }
+  await p.getByTitle(listenOnly ? "Listen only" : "Connect microphone").click();
   await p
     .getByText("Speaking", { exact: true })
     .first()
     .waitFor({ timeout: 45000 });
   const marked = p.locator(".teacherReply mark.spokenCue");
   await marked.filter({hasText: "Describe dispatch in your own words."}).waitFor();
-  if (process.env.MIC_WAV) await p.evaluate(() => window.dispatchEvent(new Event("test-noise")));
+  if (!listenOnly && process.env.MIC_WAV) await p.evaluate(() => window.dispatchEvent(new Event("test-noise")));
   await marked.filter({hasText: "What changes for the caller?"}).waitFor({timeout: 20000});
   if (!(await p.locator(".captions").innerText()).includes("What changes for the caller?"))
     throw Error("Caption and spoken sentence differ.");
-  console.log("WebRTC playback, advancing sentence highlights and synchronized captions verified");
+  console.log(listenOnly ? "Listen-only playback verified" : "WebRTC playback, advancing sentence highlights and synchronized captions verified");
 
-  if (process.env.MIC_WAV) {
+  if (!listenOnly && process.env.MIC_WAV) {
     if (!(await p.getByLabel("Hands-free").isChecked()))
       throw Error("Voice did not start in hands-free mode.");
     // Replay from the beginning. The short final question can finish before
@@ -163,7 +173,7 @@ try {
       await p.waitForFunction(() => document.documentElement.dataset.clientDelegation === "received");
     console.log("Two automatically submitted spoken turns, interrupted playback and two spoken replies verified");
   }
-  await p.getByTitle("Disconnect microphone").click();
+  if (!listenOnly) await p.getByTitle("Disconnect microphone").click();
   const priorTeachers = await p.locator(".message.teacher").count();
   await p
     .getByLabel("Message to teacher")
@@ -198,6 +208,13 @@ try {
       )
   )
     throw Error("Missing sourced correction.");
+  if (listenOnly) {
+    await p.locator(".message.teacher").last().locator("mark.spokenCue").waitFor({timeout:30000});
+    if (await p.evaluate(() => document.documentElement.dataset.micRequested))
+      throw Error("Listen-only mode requested microphone access.");
+    await p.getByTitle("Stop listening").click();
+    console.log("Typed answer received spoken feedback with microphone blocked");
+  }
   await p.reload();
   await p.getByRole("button", { name: "Lesson recap" }).click();
   await p.getByLabel("Agreed model").waitFor();

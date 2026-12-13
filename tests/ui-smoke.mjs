@@ -93,6 +93,7 @@ await p.addInitScript(() => {
     close() {}
   };
   window.RTCPeerConnection = class {
+    constructor() { window.peerCreated = true; }
     iceGatheringState = "complete";
     localDescription = { sdp: "ok" };
     createDataChannel() {
@@ -161,6 +162,16 @@ try {
   await msg.fill("new message");
   await p.waitForTimeout(650);
   assert.equal(await msg.inputValue(), "new message");
+  for (const width of [390, 1350]) {
+    await p.setViewportSize({ width, height: 844 });
+    await p.getByTitle("Listen only").click();
+    await p.locator("mark.spokenCue").first().waitFor();
+    assert.equal(await p.getByLabel("Hands-free").count(), 0);
+    assert.equal(await p.evaluate(() => !!window.track || !!window.peerCreated), false);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+    await p.getByTitle("Stop listening").click();
+    assert.equal(await msg.inputValue(), "new message");
+  }
   await p.getByTitle("Connect microphone").click();
   await p.locator("mark.spokenCue").first().waitFor();
   await p.getByTitle("Pause narration").click();

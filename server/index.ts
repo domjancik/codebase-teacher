@@ -19,7 +19,7 @@ import {
   switchProvider,
 } from "./lesson";
 import { diagnostics } from "./doctor";
-import { connect, closeVoice, speechAudio } from "./voice";
+import { connect, connectPlayback, closeVoice, speechAudio } from "./voice";
 import { secret, verifyAccess } from "./git";
 const app = express(),
   port = Number(process.env.PORT || 4317);
@@ -226,15 +226,16 @@ router.get("/export", async (_req, res) =>
     .attachment("lesson-card.json")
     .json(await exportCard(load(res.locals.id))),
 );
-router.post("/voice", async (req, res) =>
-  res.json(
-    await connect(
-      load(res.locals.id),
-      z.string().min(20).max(64000).parse(req.body.sdp),
-      z.string().uuid().parse(req.body.token),
-    ),
-  ),
-);
+router.post("/voice", async (req, res) => {
+  const token = z.string().uuid().parse(req.body.token);
+  const id = res.locals.id;
+  if (req.body.listenOnly === true) {
+    res.json(connectPlayback(id, token));
+    return;
+  }
+  const sdp = z.string().min(20).max(64000).parse(req.body.sdp);
+  res.json(await connect(load(id), sdp, token));
+});
 router.post("/voice/close", (req, res) => {
   closeVoice(res.locals.id, z.string().uuid().parse(req.body.token));
   res.json({ ok: true });

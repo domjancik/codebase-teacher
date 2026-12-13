@@ -13,6 +13,7 @@ import {
   FolderGit2,
   GitBranch,
   History,
+  Headphones,
   Layers3,
   MessageSquare,
   Mic,
@@ -103,6 +104,7 @@ function App() {
     [playback, setPlayback] = useState<Playback | null>(null),
     [voiceStatus, setVS] = useState(""),
     [spokenCue, setSpokenCue] = useState<SpokenCue | null>(null),
+    [listenOnly, setListenOnly] = useState(false),
     [hands, setHands] = useState(true),
     [revises, setRevises] = useState(""),
     [caption, setCaption] = useState(""),
@@ -154,6 +156,7 @@ function App() {
     setVS("");
     setSpokenCue(null);
     setHands(true);
+    setListenOnly(false);
     level.current = 0;
   }
   function enter(next: Lesson) {
@@ -368,12 +371,13 @@ function App() {
     setSetup(true);
     setTab("board");
   }
-  async function toggleVoice() {
+  async function toggleVoice(playbackOnly = false) {
     if (voice.current) {
       disconnect();
       return;
     }
     if (!l) return;
+    setListenOnly(playbackOnly);
     setVS("Connecting…");
     const session = new LessonVoice(
       l.id,
@@ -416,7 +420,7 @@ function App() {
     );
     voice.current = session;
     try {
-      await session.open();
+      await session.open(playbackOnly);
       const lesson = current.current;
       const m = lesson?.partial ?? lesson?.messages.at(-1);
       if (voice.current === session && m?.role === "teacher" && !m.superseded && lesson?.state !== "error") {
@@ -478,13 +482,27 @@ function App() {
     captionText = spokenCue?.text || caption || said,
     presented = active && !narrow && !minimised;
   const micToggle = (
-    <button
+    <>
+    {(!voiceStatus || listenOnly) && (
+      <button
+        className="listenOnly"
+        title={listenOnly ? "Stop listening" : "Listen only"}
+        aria-pressed={listenOnly}
+        disabled={!hasVoice}
+        onClick={() => act(() => toggleVoice(true))}
+      >
+        <Headphones size={16} />
+        {listenOnly ? "Stop audio" : "Listen only"}
+      </button>
+    )}
+    {!listenOnly && <button
       title={voiceStatus ? "Disconnect microphone" : "Connect microphone"}
       disabled={!hasVoice}
-      onClick={() => act(toggleVoice)}
+      onClick={() => act(() => toggleVoice())}
     >
       {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
-    </button>
+    </button>}
+    </>
   );
   const controls = playback && (
     <div className="narration" role="group" aria-label="Narration">
@@ -735,7 +753,7 @@ function App() {
                   />
                   <div className="composeTools">
                     {!narrow && micToggle}
-                    {voiceStatus && !hands && (
+                    {voiceStatus && !listenOnly && !hands && (
                       <button
                         className="outline"
                         onPointerDown={(e) => {
@@ -787,7 +805,7 @@ function App() {
                 {voiceStatus && (
                   <div className="voiceTools">
                     {!narrow && controls}
-                    <label>
+                    {!listenOnly && <label>
                       <input
                         type="checkbox"
                         checked={hands}
@@ -797,7 +815,7 @@ function App() {
                         }}
                       />{" "}
                       Hands-free
-                    </label>
+                    </label>}
                     <button
                       onClick={() => setCaptions(!captions)}
                       aria-pressed={captions}

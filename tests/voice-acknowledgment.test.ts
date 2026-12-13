@@ -16,7 +16,7 @@ test("working acknowledgments yield to the answer, interruption and fast turns",
     load() {}
   }
   for (const [name, value] of Object.entries({
-    Audio: AudioClip, RTCPeerConnection: class { remoteDescription = {}; close() {} },
+    Audio: AudioClip, fetch: async () => Response.json({listenOnly:true}),
   })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true });
@@ -24,6 +24,7 @@ test("working acknowledgments yield to the answer, interruption and fast turns",
   }
   const noop = () => {};
   const voice = new LessonVoice("test", noop, noop, noop, noop, noop, c => captions.push(c));
+  await voice.open(true);
 
   voice.workingTurn("fast", true);
   t.mock.timers.tick(200);

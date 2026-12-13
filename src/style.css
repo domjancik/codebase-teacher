@@ -1661,3 +1661,15 @@ input::placeholder {
     scroll-behavior: auto !important;
   }
 }
+
+.listenOnly {
+  font-size: var(--fs-meta);
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--deep);
+}
+.listenOnly[aria-pressed="true"] { background: var(--tint); }
+@media (max-width: 380px) {
+  .stripTools .listenOnly { padding-inline: 4px; }
+  .stripTools .listenOnly svg { display: none; }
+}

@@ -28,7 +28,9 @@ export function narrationCommand(input: string) {
 
 export class LessonVoice {
   private token = crypto.randomUUID();
-  private pc = new RTCPeerConnection();
+  private pc?: RTCPeerConnection;
+  private ready = false;
+  private listenOnly = false;
   private stream?: MediaStream;
   private ctx?: AudioContext;
   private audio?: HTMLAudioElement;
@@ -48,7 +50,7 @@ export class LessonVoice {
   private handsFree = true;
   private turn = new VoiceTurn();
   private timer?: ReturnType<typeof setInterval>;
-  private get idleState() { return this.listening ? "Listening" : "Mic ready"; }
+  private get idleState() { return this.listenOnly ? "Listen only" : this.listening ? "Listening" : "Mic ready"; }
   constructor(
     private id: string,
     private transcript: (text: string) => void,
@@ -62,7 +64,20 @@ export class LessonVoice {
   private get confirmInterruption() {
     return this.handsFree && this.speaking;
   }
-  async open() {
+  async open(listenOnly = false) {
+    if (listenOnly) {
+      this.listenOnly = true;
+      this.listening = false;
+      await request("lessons/" + this.id + "/voice", { listenOnly: true, token: this.token });
+      if (this.closed) {
+        await request("lessons/" + this.id + "/voice/close", { token: this.token });
+        return;
+      }
+      this.ready = true;
+      this.state(this.idleState);
+      return;
+    }
+    const pc = this.pc = new RTCPeerConnection();
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
     });
@@ -72,9 +87,9 @@ export class LessonVoice {
     }
     for (const t of this.stream.getTracks()) {
       t.enabled = this.listening;
-      this.pc.addTrack(t, this.stream);
+      pc.addTrack(t, this.stream);
     }
-    const channel = this.pc.createDataChannel("oai-events");
+    const channel = pc.createDataChannel("oai-events");
     channel.onmessage = ({ data }) => {
       try {
         const e = JSON.parse(data);
@@ -95,8 +110,8 @@ export class LessonVoice {
         if (e.type === "error") this.state("Voice error · use text");
       } catch {}
     };
-    this.pc.onconnectionstatechange = () => {
-      if (!this.closed && this.pc.connectionState === "failed") {
+    pc.onconnectionstatechange = () => {
+      if (!this.closed && pc.connectionState === "failed") {
         this.state("Disconnected · use text");
         this.close();
       }
@@ -117,22 +132,22 @@ export class LessonVoice {
         this.turn.activity(performance.now(), this.confirmInterruption);
       }
     };
-    await this.pc.setLocalDescription(await this.pc.createOffer());
-    if (this.pc.iceGatheringState !== "complete")
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState !== "complete")
       await new Promise<void>((resolve) => {
         const done = () => {
-          this.pc.removeEventListener("icegatheringstatechange", change);
+          pc.removeEventListener("icegatheringstatechange", change);
           clearTimeout(timer);
           resolve();
         };
         const change = () => {
-          if (this.pc.iceGatheringState === "complete") done();
+          if (pc.iceGatheringState === "complete") done();
         };
         const timer = setTimeout(done, 2500);
-        this.pc.addEventListener("icegatheringstatechange", change);
+        pc.addEventListener("icegatheringstatechange", change);
       });
     const result = await request("lessons/" + this.id + "/voice", {
-      sdp: this.pc.localDescription!.sdp,
+      sdp: pc.localDescription!.sdp,
       token: this.token,
     });
     if (this.closed) {
@@ -141,8 +156,9 @@ export class LessonVoice {
       });
       return;
     }
-    await this.pc.setRemoteDescription({ type: "answer", sdp: result.sdp });
+    await pc.setRemoteDescription({ type: "answer", sdp: result.sdp });
     if (this.closed) return;
+    this.ready = true;
     this.state(this.idleState);
     this.timer = setInterval(() => {
       update();
@@ -179,7 +195,7 @@ export class LessonVoice {
   }
   workingTurn(active: string | null, started: boolean) {
     if (this.acknowledgmentTurn && this.acknowledgmentTurn !== active) this.stopSpeech();
-    if (!started || !active || active === this.lastAnnounced || this.closed || !this.pc.remoteDescription) return;
+    if (!started || !active || active === this.lastAnnounced || this.closed || !this.ready) return;
     this.lastAnnounced = active;
     if (this.audio || this.turn.hasFloor) return;
     this.acknowledgmentTurn = active;
@@ -252,7 +268,7 @@ export class LessonVoice {
   async speak(messageId: string, markdown: string, index = 0, partial = false) {
     // An SSE update can arrive during microphone permission or SDP setup.
     // The connect handler picks up the latest snapshot once speech is authorized.
-    if (this.closed || !this.pc.remoteDescription || this.turn.hasFloor) return;
+    if (this.closed || !this.ready || this.turn.hasFloor) return;
     const cues = speechCues(markdown);
     if (!cues[index]) return;
     this.stopSpeech();
@@ -384,7 +400,7 @@ export class LessonVoice {
     this.stopSpeech();
     this.stream?.getTracks().forEach((t) => t.stop());
     if (this.ctx) void this.ctx.close();
-    this.pc.close();
+    this.pc?.close();
     void request("lessons/" + this.id + "/voice/close", {
       token: this.token,
     }).catch(() => {});
