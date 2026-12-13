@@ -1641,23 +1641,23 @@ button.saveConcept {
   --hole-x: var(--peek-x, 50%);
   --hole-y: var(--peek-y, 50%);
   mask-image: radial-gradient(circle var(--reveal-radius) at var(--hole-x) var(--hole-y),
-    transparent 0% 24%, rgb(0 0 0 / 12%) 41%, rgb(0 0 0 / 74%) 74%, black 100%);
+    transparent 0% 80%, rgb(0 0 0 / 15%) 85%, rgb(0 0 0 / 85%) 95%, black 100%);
   transition: --reveal-radius 180ms ease-out;
 }
 .floatingChat .rail[data-pointed-behind]:not(:focus-within):not(:hover) {
   --hole-x: var(--target-x);
   --hole-y: var(--target-y);
-  --reveal-radius: 138px;
+  --reveal-radius: 180px;
 }
 .floatingChat .rail[data-peek]:not(:focus-within):not(:has(:is(.composeArea,button,a,summary,select,input):hover)),
 .presenter:not(.min)[data-peek]:not(:has(.bubbleHead button:hover)):not(:focus-within) {
-  --reveal-radius: 128px;
+  --reveal-radius: 180px;
 }
 .board > .floatingNote[data-peek]:not(:has(button:is(:hover,:focus-visible))) {
-  --reveal-radius: 92px;
+  --reveal-radius: 140px;
 }
 .board > .floatingNote[data-compact][data-peek]:not(:has(button:is(:hover,:focus-visible))) {
-  --reveal-radius: 34px;
+  --reveal-radius: 50px;
 }
 @media (prefers-reduced-motion: reduce) {
   :is(.board > .floatingNote, .floatingChat .rail, .presenter:not(.min)) { transition:none; }
