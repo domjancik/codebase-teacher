@@ -4,7 +4,7 @@ Run a private lesson on a local Git checkout. The teacher cites the pinned sourc
 
 ## Run locally
 
-Use Node.js 22.16 or newer, npm, Git, and at least one signed-in teaching CLI. The adapters have been exercised with Codex CLI 0.172.0 and Claude Code 2.1.341. They depend on those CLIs’ headless structured-output and isolation flags.
+Use Node.js 22.16 or newer, npm, Git, and at least one signed-in teaching CLI. The adapters have been exercised with Codex CLI 0.177.4 and Claude Code 2.1.341. They depend on those CLIs’ headless structured-output and isolation flags.
 
 ```sh
 npm ci
@@ -26,7 +26,7 @@ Open **http://127.0.0.1:4317**. Development mode watches the client bundle and t
 
 Git reads come from commit objects. PR diffs start at the merge base. A deleted file’s diff links to its base-side lines. Missing objects require an operator fetch or different refs. **Check revision** compares the original selection with its current tip. **Switch to latest** opens a separate lesson. The original stays available in **Lesson history**.
 
-The teacher uses `runner.codexModel` (`gpt-6.2-astra`), `runner.codexEffort` (`low`) and `runner.codexSpeed` (`standard`). The `fast` option depends on account access and may cost more. Restart after editing the configuration. **Diagnostics** shows the settings and timing for retrieval, generation, validation, first text and first audio.
+The teacher uses `runner.codexModel` (`gpt-6.3-astra`), `runner.codexEffort` (`low`) and `runner.codexSpeed` (`standard`). The `fast` option depends on account access and may cost more. Restart after editing the configuration. **Diagnostics** shows the settings and timing for retrieval, generation, validation, first text and first audio.
 
 ## Work through a lesson
 
