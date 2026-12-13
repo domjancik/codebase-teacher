@@ -481,6 +481,28 @@ try {
         document.documentElement.scrollHeight===innerHeight && scrollY===0;
     }), "Only the conversation should scroll at "+width+"×"+height);
   }
+  const browse=p.getByRole("button",{name:"Browse turns"});
+  await browse.click();
+  await p.locator(".turnIndex button").nth(5).click();
+  await p.waitForFunction(()=>Math.abs(document.querySelector("#reply-history-5").offsetTop - document.querySelector(".conversation").scrollTop - 14)<2);
+  await p.getByRole("button",{name:"Next turn", exact:true}).click();
+  await p.getByRole("button",{name:"Previous turn", exact:true}).click();
+  await p.waitForTimeout(550);
+  assert.match(await browse.innerText(),/Turn 6 of/);
+  const oldTop=await p.locator(".conversation").evaluate(el=>el.scrollTop);
+  lesson.messages.push({role:"teacher",id:"new-reply",text:"Here is a new reply.",evidence:[]});
+  lesson.seq++;
+  await emit();
+  await p.locator(".jumpLatest").filter({hasText:"New message"}).waitFor();
+  assert.equal(await p.locator(".conversation").evaluate(el=>el.scrollTop),oldTop);
+  await p.getByRole("button",{name:"Scroll to latest message"}).click();
+  await p.waitForFunction(()=>{
+    const el=document.querySelector(".conversation");
+    return el.scrollHeight-el.clientHeight-el.scrollTop<2;
+  });
+  await browse.click();
+  await p.keyboard.press("Escape");
+  await p.locator(".turnIndex").waitFor({state:"hidden"});
   const switching = p.waitForRequest((r) => r.url().endsWith("/provider"));
   await p.getByRole("button", { name: "Lesson settings" }).click();
   await p.getByLabel("Runner", { exact: true }).selectOption("claude");

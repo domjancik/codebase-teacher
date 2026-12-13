@@ -1,0 +1,97 @@
+.thread {
+  position: relative;
+  flex: 1;
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+}
+.turnNav {
+  display: flex;
+  align-items: center;
+  padding: 2px 12px;
+  background: var(--rail-bg);
+  border-bottom: 1px solid var(--line);
+}
+.turnNav button {
+  min-height: 32px;
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.turnNav button:first-child {
+  margin-right: auto;
+}
+.turnIndex,
+.jumpLatest {
+  position: absolute;
+  z-index: 3;
+  background: var(--paper);
+  border: 1px solid #c8d2c3;
+  box-shadow: 0 4px 16px #1f35291f;
+}
+.turnIndex {
+  top: 36px;
+  inset-inline: 10px;
+  max-height: calc(100% - 42px);
+  border-radius: 12px;
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.turnIndex button {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  min-height: 38px;
+  justify-content: flex-start;
+  text-align: left;
+  line-height: 1.45;
+}
+.turnIndex button[aria-current] {
+  background: var(--tint);
+  font-weight: 600;
+}
+.turnIndex span:first-child {
+  min-width: 3ch;
+  color: var(--muted);
+  font: 12px var(--mono);
+  text-align: right;
+}
+.turnPreview {
+  min-width: 0;
+}
+.turnPreview b,
+.turnPreview small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turnPreview b {
+  font-weight: 550;
+}
+.turnPreview small {
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+  margin-top: 2px;
+}
+.jumpLatest {
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 24px;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 7px 9px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--deep);
+}
+.thread .conversation {
+  overflow-anchor: none;
+}
+.thread .conversation:focus,
+.thread .message:focus {
+  outline: none;
+}

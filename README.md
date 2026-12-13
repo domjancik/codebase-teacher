@@ -54,6 +54,8 @@ Everyone using the same local data directory shares one learner profile. Memory 
 
 ## Work through a lesson
 
+Select **Turn 4 of 12** (for example) to browse the conversation by prompt and reply. Use the arrows to move one turn at a time. While reading earlier turns, select the floating down arrow to jump to the latest message and resume following the teacher.
+
 **Explain** teaches one idea at a time. Answer the optional prediction or recall question in your own words, or select **Continue** for another teaching step. Choose **Simplify** or **Example** to revisit an idea. **Lesson pace** defaults to **Balanced** and changes the depth of future replies in this lesson. Turn off **Quick checks** to skip automatic questions. Ask for a full walkthrough to cover more in one reply.
 
 In a tracked **Explain** lesson, expand **Lesson progress** to see the outline. With **Quick checks** enabled, a topic stays **In progress** until the teacher can connect your answer to sourced feedback confirming the core idea. **Continue** stays with an unfinished check. Say “next topic” to move on and keep it open for later. Older lessons retain their coverage history. With checks off, completion measures sourced explanations delivered and the counter reads **Covered**.

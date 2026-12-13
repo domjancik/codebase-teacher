@@ -1,3 +1,4 @@
+import { Conversation } from "./Conversation";
 import { usePointerReveal } from "./usePointerReveal";
 import { LessonSettings } from "./LessonSettings";
 import { lessonFields, linkedLesson, linkedView, writeLocation } from "./location";
@@ -147,7 +148,6 @@ function App() {
     panelVersion = useRef(0),
     wasInvestigating = useRef(false),
     tangent = useRef<string | undefined>(undefined),
-    end = useRef<HTMLDivElement>(null),
     composer = useRef<HTMLTextAreaElement>(null),
     // The microphone level feeds the 3D teacher through a ref, so a level
     // change does not re-render the app.
@@ -338,7 +338,6 @@ function App() {
         return;
       }
     }
-    end.current?.scrollIntoView({ block: "nearest" });
   }, [l?.messages.length, l?.partial?.id, !!l?.investigation]);
   // Short reactions to what just happened: a verdict on the learner's answer,
   // or a new scene on the board. Opening a lesson does not trigger one.
@@ -828,7 +827,8 @@ function App() {
                   e.currentTarget.focus({preventScroll:true});
               }}>
               {progressView}
-              <div className="conversation" aria-live="polite">
+              <Conversation key={l.id+":"+!!l.investigation} messages={l.partial ? [...l.messages, l.partial] : l.messages}
+                spoken={spokenCue ? spokenCue.messageId+"-"+spokenCue.index : undefined}>
                 {tangentLinks()}
                 {(l.partial ? [...l.messages, l.partial] : l.messages).map((m) => (
                   <React.Fragment key={m.id}>
@@ -914,8 +914,7 @@ function App() {
                   </React.Fragment>
                 ))}
                 {busy && !l.partial && <p className="thinking">{progress}</p>}
-                <div ref={end} />
-              </div>
+              </Conversation>
               <div className="composeArea">
                 <div className="lessonActions" role="group" aria-label="Lesson actions">
                   {l.investigation ? <>
