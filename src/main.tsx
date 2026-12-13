@@ -1,3 +1,4 @@
+import { LessonSettings } from "./LessonSettings";
 import { lessonFields, linkedLesson, linkedView, writeLocation } from "./location";
 import {lessonProgress} from "../shared/progress";
 import {LessonProgress} from "./LessonProgress";
@@ -10,6 +11,11 @@ import { SaveConcept, type SelectionKey } from "./SaveConcept";
 import { TeacherReply } from "./TeacherReply";
 import {
   Activity,
+  ArrowRight,
+  BookOpen,
+  Lightbulb,
+  ListMinus,
+  Search,
   Bookmark,
   ArrowUp,
   Check,
@@ -44,6 +50,7 @@ import { type Catalog, loadCatalog } from "./catalog";
 import { LessonVoice, type SpokenCue, type Playback } from "./voice";
 import "./style.css";
 import "./narration.css";
+import "./composer.css";
 type Panel = "concepts" | "history" | "diagnostics" | "recap" | null;
 const empty: TargetInput = {
   checkoutPath: null,
@@ -129,6 +136,7 @@ function App() {
     spoken = useRef(""),
     epoch = useRef(0),
     draftVersion = useRef(0),
+    draftBeforeRevision = useRef(""),
     navigation = useRef(0),
     panelVersion = useRef(0),
     end = useRef<HTMLDivElement>(null),
@@ -357,6 +365,7 @@ function App() {
       }
       if (e.key === "Escape") {
         release();
+        if(document.querySelector(".preferences:popover-open"))return;
         setPanel(null);
         voice.current?.stopSpeech();
       }
@@ -408,7 +417,7 @@ function App() {
     });
     if (epoch.current !== version || draftVersion.current !== submitted || !["answer","investigate"].includes(action) || text !== draft.trim()) return;
     setRevises("");
-    setDraft("");
+    setDraft(revises ? draftBeforeRevision.current : "");
     setCaption("");
   }
   async function changeConcept({messageId, cue, start, term}: SelectionKey, remove = false) {
@@ -432,6 +441,18 @@ function App() {
     voice.current?.stopSpeech();
     await request(path("turn"), {action:"answer", text});
   }
+  React.useLayoutEffect(()=>{
+    const box=composer.current;
+    if(!box)return;
+    const resize=()=>{box.style.height="auto";box.style.height=box.scrollHeight+"px";};
+    resize();
+    let width=box.clientWidth;
+    const observer=new ResizeObserver(()=>{
+      if(box.clientWidth!==width){width=box.clientWidth;resize();}
+    });
+    observer.observe(box);
+    return ()=>observer.disconnect();
+  },[draft,l?.id,setup]);
   function submit() {
     if (!draft.trim() || setup) return;
     void act(() => command("answer", draft.trim()));
@@ -593,15 +614,18 @@ function App() {
         onClick={() => act(() => toggleVoice(true))}
       >
         <Headphones size={16} />
-        {listenOnly ? "Stop audio" : "Listen only"}
+        <span>{listenOnly ? "Stop audio" : "Listen only"}</span>
       </button>
     )}
     {!listenOnly && <button
+      className="micAction"
+      aria-label={voiceStatus ? "Disconnect microphone" : "Connect microphone"}
       title={voiceStatus ? "Disconnect microphone" : "Connect microphone"}
       disabled={!hasVoice}
       onClick={() => act(() => toggleVoice())}
     >
       {voiceStatus ? <MicOff size={16} /> : <Mic size={16} />}
+      {!narrow&&<span>{voiceStatus?"End voice":"Talk"}</span>}
     </button>}
     </>
   );
@@ -814,6 +838,7 @@ function App() {
                         <button
                           className="editReply"
                           onClick={() => {
+                            if(!revises)draftBeforeRevision.current=draft;
                             setDraft(m.text);
                             setRevises(m.id);
                             composer.current?.focus();
@@ -828,44 +853,25 @@ function App() {
                 <div ref={end} />
               </div>
               <div className="composeArea">
-                {l.investigation ? <div className="paceTools"><strong>Investigating</strong>{narrow&&<button onClick={()=>setTab("board")}>View report</button>}<button className="advance" onClick={()=>switchView("resume")}>Resume lesson</button></div> : <>
-                <div className="paceTools">
-                  <button disabled={busy||!!revises} title="Check the current topic or your draft against pinned code" onClick={()=>act(()=>command("investigate",draft.trim()))}>Investigate</button>
-                  {!!l.reportCount&&<button disabled={busy||!!revises} onClick={()=>switchView("reports")}>Reports ({l.reportCount})</button>}
-                  <label>Lesson pace
-                    <select title="Applies to future replies" value={l.pace ?? ""} onChange={e =>
-                      act(()=>setPacing({pace:e.target.value as Lesson["pace"]}))}>
-                      <option value="" disabled>Choose…</option>
-                      <option value="slower">Slower</option>
-                      <option value="comfortable">About right</option>
-                      <option value="faster">Faster</option>
-                    </select>
-                  </label>
-                  {l.target.mode === "Explain" && <label>
-                    <input type="checkbox" checked={l.checks !== false}
-                      onChange={e=>act(()=>setPacing({checks:e.target.checked}))} />
-                    Quick checks
-                  </label>}
+                <div className="lessonActions" role="group" aria-label="Lesson actions">
+                  {l.investigation ? <>
+                    <strong><Search size={15}/> Investigating</strong>
+                    {narrow&&<button onClick={()=>setTab("board")}>View report</button>}
+                    <button className="advance" onClick={()=>switchView("resume")}>Resume lesson <ArrowRight size={14}/></button>
+                  </> : <>
+                    {l.target.mode==="Explain" ? <>
+                      <button disabled={busy} onClick={()=>act(()=>teach("Explain that more simply, one idea at a time."))}><ListMinus/>Simplify</button>
+                      <button disabled={busy} onClick={()=>act(()=>teach("Show me one concrete example of this idea."))}><Lightbulb/>Example</button>
+                    </> : <>
+                      <button onClick={()=>act(()=>command("hint"))} aria-label="Give me a hint"><Lightbulb/>Hint</button>
+                      <button onClick={()=>act(()=>command("explain"))} aria-label="Explain it first"><BookOpen/>Explain</button>
+                      <button onClick={()=>act(()=>command("skip"))}>Skip</button>
+                    </>}
+                    <button className="inspectAction" disabled={busy||!!revises} title={draft.trim()?"Investigate your draft against pinned code":"Check the current topic against pinned code"} onClick={()=>act(()=>command("investigate",draft.trim()))}><Search/>Investigate</button>
+                    {!!l.reportCount&&<button className="pastReports" title="Saved reports" aria-label={"Reports ("+l.reportCount+")"} disabled={busy||!!revises} onClick={()=>switchView("reports")}><FileText/>{l.reportCount}</button>}
+                    {l.target.mode==="Explain"&&!checklist&&<button className="advance" disabled={busy} onClick={()=>act(()=>teach("Continue"))}>Continue <ArrowRight/></button>}
+                  </>}
                 </div>
-                {l.target.mode === "Explain" && <div className="paceTools">
-                  <button disabled={busy} onClick={()=>act(()=>teach("Explain that more simply, one idea at a time."))}>Simplify</button>
-                  <button disabled={busy} onClick={()=>act(()=>teach("Show me one concrete example of this idea."))}>Example</button>
-                  {!checklist && <button className="advance" disabled={busy} onClick={()=>act(()=>teach("Continue"))}>Continue →</button>}
-                </div>}
-                {l.target.mode !== "Explain" && (
-                  <div className="actions">
-                    {[
-                      ["hint", "Give me a hint"],
-                      ["explain", "Explain it first"],
-                      ["skip", "Skip"],
-                    ].map(([a, b]) => (
-                      <button key={a} onClick={() => act(() => command(a))}>
-                        {b}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                </>}
                 {!l.active && (l.state === "error" || l.state === "interrupted" ||
                   l.messages.at(-1)?.role === "learner") && (
                   <button className="outline" onClick={() => act(() => command("retry"))}>
@@ -873,14 +879,16 @@ function App() {
                   </button>
                 )}
                 <div className="composer">
+                  {revises&&<div className="revisionNote">Revising your answer<button onClick={()=>{setRevises("");setDraft(draftBeforeRevision.current);composer.current?.focus()}}>Cancel</button></div>}
                   <textarea
+                    rows={1}
                     ref={composer}
                     aria-label="Message to teacher"
                     placeholder={l.investigation?"Ask about the evidence…":"Ask your teacher…"}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
+                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                         e.preventDefault();
                         submit();
                       }
@@ -898,30 +906,23 @@ function App() {
                         onPointerUp={() => voice.current?.releasePushToTalk()}
                         onPointerCancel={() => voice.current?.releasePushToTalk()}
                         onLostPointerCapture={() => voice.current?.releasePushToTalk()}
+                        onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();voice.current?.listen(true)}}}
+                        onKeyUp={e=>{if(e.key===" "||e.key==="Enter")voice.current?.releasePushToTalk()}}
+                        onBlur={()=>voice.current?.releasePushToTalk()}
                         title="Alt+Space"
                       >
                         Hold to talk
                       </button>
                     )}
-                    <select
-                      id="provider"
-                      aria-label="Runner"
-                      title="Runner"
-                      value={provider}
-                      onChange={(e) => {
-                        const p = e.target.value as Provider;
+                    <LessonSettings lesson={l} provider={provider} onPace={change=>void act(()=>setPacing(change))}
+                      onProvider={p=>{
                         voice.current?.stopSpeech();
-                        const version = epoch.current;
-                        void act(async () => {
-                          reconcile(await request(path("provider"), { provider: p }), version);
-                        });
-                      }}
-                    >
-                      <option value="codex">Codex CLI</option>
-                      <option value="claude">Claude Code</option>
-                    </select>
+                        const version=epoch.current;
+                        void act(async()=>{reconcile(await request(path("provider"),{provider:p}),version);});
+                      }}/>
                     <button
-                      className="send"
+                      className={stopTurn?"send stopping":"send"}
+                      title={stopTurn?"Stop turn":"Send (Enter) · New line (Shift+Enter)"}
                       aria-label={stopTurn ? "Stop turn" : "Send message"}
                       disabled={!busy && !draft.trim()}
                       onClick={() =>
@@ -933,7 +934,7 @@ function App() {
                           : submit()
                       }
                     >
-                      {stopTurn ? <Square size={13} /> : <ArrowUp size={16} />}
+                      {stopTurn ? <Square size={13} /> : <ArrowUp size={19} strokeWidth={2.4}/>}
                     </button>
                   </div>
                 </div>

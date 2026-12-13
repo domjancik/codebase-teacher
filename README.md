@@ -22,7 +22,7 @@ Open **http://127.0.0.1:4317**. Development mode watches the client bundle and t
 
 3. For a GitHub PR, choose **Pull request** and enter its HTTPS URL or positive number. A number uses the checkout’s upstream remote when present, then origin. Authenticated `gh` resolves base and head commits. A fork checkout must match the PR’s base or verified head repository.
 4. To compare two local refs offline, choose **Pull request**, expand **Explicit Git refs**, and supply both refs. A self-hosted GitLab merge request or Bitbucket pull request URL can accompany those refs when it matches a checkout remote. To study one commit, choose **Current HEAD** for the checked-out commit or **Other ref** for a branch, tag, or SHA.
-5. Select **Explain**, **Teach-back**, or **Align a feature**. Choose **Audience** and **Runner** at the bottom of the picker, then select **Start lesson**. During a lesson, **Runner** is beside the message field.
+5. Select **Explain**, **Teach-back**, or **Align a feature**. Choose **Audience** and **Runner** at the bottom of the picker, then select **Start lesson**. During a lesson, open **Lesson settings** with the sliders beside Send to change the runner, lesson pace or quick checks.
 
 Git reads come from commit objects. PR diffs start at the merge base. A deleted file’s diff links to its base-side lines. Missing objects require an operator fetch or different refs. **Check revision** compares the original selection with its current tip. **Switch to latest** opens a separate lesson. The original stays available in **Lesson history**.
 
@@ -54,7 +54,7 @@ Everyone using the same local data directory shares one learner profile. Memory 
 
 ## Work through a lesson
 
-**Explain** teaches one idea at a time. Answer the optional prediction or recall question in your own words, or select **Continue** to move ahead. Choose **Simplify** or **Example** to revisit an idea. **Lesson pace** changes the depth of future replies in this lesson. Turn off **Quick checks** to skip automatic questions. Ask for a full walkthrough to cover more in one reply.
+**Explain** teaches one idea at a time. Answer the optional prediction or recall question in your own words, or select **Continue** to move ahead. Choose **Simplify** or **Example** to revisit an idea. **Lesson pace** defaults to **Balanced** and changes the depth of future replies in this lesson. Turn off **Quick checks** to skip automatic questions. Ask for a full walkthrough to cover more in one reply.
 
 In a tracked **Explain** lesson, expand **Lesson progress** to see the full outline. **Continue** returns to the first uncovered topic after a detour. A topic counts when the teacher identifies a delivered, sourced explanation for it. This measures coverage separately from your recall. When all topics are covered, **Lesson complete** offers the recap. Replies saved before checklist tracking began have no coverage tags.
 

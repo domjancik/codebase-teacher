@@ -1,0 +1,333 @@
+.composeArea {
+  flex: none;
+  container-type: inline-size;
+  padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  background: var(--rail-bg);
+}
+.lessonActions,
+.lessonActions strong,
+.composeTools,
+.revisionNote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lessonActions button {
+  min-height: 34px;
+  padding: 6px 11px;
+  border-radius: 20px;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--soft);
+}
+.lessonActions svg {
+  width: 15px;
+  height: 15px;
+  color: var(--green);
+}
+.lessonActions .inspectAction {
+  background: var(--tint);
+  border-color: transparent;
+  color: var(--deep);
+}
+.lessonActions .advance {
+  margin-left: auto;
+  background: var(--deep);
+  color: white;
+  border-color: transparent;
+}
+.lessonActions .advance svg {
+  color: inherit;
+}
+.lessonActions button:hover:not(:disabled) {
+  background: #e0eadb;
+  border-color: #abc2a9;
+}
+.lessonActions .advance:hover:not(:disabled),
+.composeTools .send:hover:not(:disabled) {
+  background: #356148;
+}
+.composer {
+  background: #fff;
+  border: 1px solid #ccd6cb;
+  border-radius: 18px;
+  box-shadow:
+    0 2px 5px #20372708,
+    0 5px 16px #20372705;
+  padding: 13px 10px 9px;
+}
+.composer:focus-within {
+  border-color: #568062;
+  box-shadow: 0 0 0 3px #43745118;
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  border: none;
+  resize: none;
+  outline: none;
+  min-height: 28px;
+  max-height: min(180px, 22dvh);
+  background: transparent;
+  padding: 0 5px;
+  font-size: var(--fs-read);
+  line-height: 1.55;
+  color: var(--ink);
+}
+.composer textarea::placeholder {
+  color: #667569;
+}
+.composeTools {
+  gap: 4px;
+  margin-top: 10px;
+}
+.composeTools button {
+  font-weight: 500;
+  font-size: var(--fs-meta);
+  min-height: 36px;
+  border-radius: 10px;
+  padding: 6px 9px;
+}
+.composeTools .micAction,
+.composeTools .listenOnly {
+  background: var(--rail-bg);
+  color: var(--deep);
+}
+.composeTools .listenOnly[aria-pressed="true"] {
+  background: var(--tint);
+}
+.composeTools .preferencesButton {
+  margin-left: auto;
+  color: var(--soft);
+}
+.composeTools .send {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--deep);
+  color: white;
+  flex: none;
+}
+.composeTools .send:disabled {
+  background: #e7eee5;
+  color: #647969;
+  opacity: 1;
+}
+.composeTools .stopping svg {
+  fill: currentColor;
+}
+.revisionNote {
+  justify-content: space-between;
+  padding-left: 5px;
+  color: var(--green);
+  font-size: var(--fs-meta);
+  margin-bottom: 6px;
+}
+.preferences {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 16px;
+  width: min(310px, 100vw - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  box-shadow:
+    0 8px 36px #102c1924,
+    0 2px 5px #102c1909;
+  font-weight: 500;
+}
+.settingsHeading,
+.quickChecks,
+.runnerChoice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.settingsHeading {
+  font-size: var(--fs-read);
+  margin: -6px -6px 10px 0;
+}
+.preferences small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: var(--fs-meta);
+  margin-top: 2px;
+}
+.preferences fieldset {
+  padding: 0;
+  border: none;
+  min-width: 0;
+  margin: 0;
+}
+.preferences legend {
+  padding: 0 0 7px;
+}
+.paceChoice {
+  display: flex;
+  background: #e9eee6;
+  padding: 3px;
+  border-radius: 11px;
+}
+.paceChoice label {
+  flex: 1;
+  text-align: center;
+  padding: 8px 2px;
+  cursor: pointer;
+  color: var(--soft);
+  border-radius: 8px;
+  position: relative;
+  font-size: var(--fs-meta);
+}
+.paceChoice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.paceChoice label:has(:checked) {
+  font-weight: 600;
+  background: white;
+  box-shadow: 0 1px 4px #253e2b20;
+  color: var(--deep);
+}
+.paceChoice label:has(:focus-visible) {
+  outline: 2px solid var(--green);
+}
+.quickChecks,
+.runnerChoice {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.quickChecks {
+  cursor: pointer;
+}
+.quickChecks input {
+  appearance: none;
+  cursor: pointer;
+  border: none;
+  margin: 0;
+  background: #869589;
+  border-radius: 20px;
+  width: 36px;
+  height: 22px;
+  padding: 3px;
+}
+.quickChecks input:before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  background: white;
+  border-radius: 50%;
+}
+.quickChecks input:checked {
+  background: var(--green);
+}
+.quickChecks input:checked:before {
+  transform: translateX(14px);
+}
+.runnerChoice select {
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: white;
+  border: 1px solid var(--line);
+  color: var(--soft);
+}
+.voiceTools input {
+  accent-color: var(--green);
+}
+@container (max-width:390px) {
+  .lessonActions button {
+    font-size: var(--fs-meta);
+    padding-inline: 9px;
+    gap: 5px;
+  }
+  .composeTools .micAction span,
+  .composeTools .pacePrefix {
+    display: none;
+  }
+  .composeTools button {
+    padding-inline: 7px;
+  }
+}
+@container (max-width:313px) {
+  .lessonActions button {
+    padding-inline: 8px;
+  }
+  .lessonActions button:not(.pastReports) svg {
+    display: none;
+  }
+  .composeTools {
+    gap: 2px;
+  }
+}
+@container (max-width:285px) {
+  .composeTools .preferencesButton span {
+    display: none;
+  }
+}
+@container (max-width:235px) {
+  .composeTools .listenOnly span {
+    display: none;
+  }
+  .lessonActions {
+    gap: 4px;
+  }
+  .lessonActions button {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 800px) {
+  .composeArea {
+    padding-inline: 12px;
+  }
+  .composer textarea,
+  .runnerChoice select {
+    font-size: 16px;
+  }
+  .lessonActions button,
+  .composeTools button,
+  .voiceTools button,
+  .voiceTools label {
+    min-height: 40px;
+  }
+  .composeTools .send {
+    width: 40px;
+  }
+  .composeTools .preferencesButton {
+    margin-left: 0;
+    margin-right: auto;
+  }
+  .composeTools .pacePrefix {
+    display: inline;
+  }
+}
+@media (forced-colors: active) {
+  .quickChecks input,
+  .paceChoice input {
+    appearance: auto;
+    opacity: 1;
+    position: static;
+    width: auto;
+    height: auto;
+  }
+  .quickChecks input:before {
+    display: none;
+  }
+}

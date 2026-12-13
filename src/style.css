@@ -426,76 +426,12 @@ nav {
 }
 
 /* ---- Composer ------------------------------------------------------------- */
-.composeArea {
-  flex: none;
-  padding: 10px 16px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.composeArea .actions button {
-  border-radius: 999px;
-  padding: 5px 11px;
-  font-size: var(--fs-meta);
-}
-.composer {
-  background: #fff;
-  border: 1px solid #cdd5c6;
-  border-radius: 12px;
-  padding: 10px 10px 8px 14px;
-}
-.composer:focus-within {
-  border-color: #7f9a7a;
-}
-.composer textarea {
-  display: block;
-  resize: vertical;
-  width: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font-size: var(--fs-read);
-  line-height: 1.5;
-  min-height: 46px;
-  max-height: 180px;
-  padding: 0;
-}
-.composer textarea::placeholder,
-input::placeholder {
-  color: #77837a;
-}
-.composeTools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-}
-.composeTools button {
-  padding: 6px;
-}
-.composeTools select {
-  border: 0;
-  background: transparent;
-  font-size: var(--fs-meta);
-  color: var(--muted);
-  max-width: 120px;
-}
-.composeTools .send {
-  margin-left: auto;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--deep);
-  color: #fff;
-}
-.composeTools .send:hover:not(:disabled) {
-  background: #35573f;
-}
+input::placeholder { color: #77837a; }
 .voiceTools {
   display: flex;
   align-items: center;

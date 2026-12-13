@@ -157,6 +157,19 @@ try {
   await p.goto("http://127.0.0.1:49095");
   await p.getByTitle("Connect microphone").waitFor();
   const msg = p.getByLabel("Message to teacher");
+  const height = (await msg.boundingBox()).height;
+  await msg.fill("Line one");
+  await msg.press("Shift+Enter");
+  await msg.pressSequentially("Line two");
+  assert.ok((await msg.boundingBox()).height > height);
+  const settings = p.getByRole("button", { name: "Lesson settings" });
+  await settings.focus();
+  await p.keyboard.press("Enter");
+  await p.getByLabel("Balanced",{exact:true}).waitFor({state:"attached"});
+  await p.locator(".preferences").waitFor();
+  await p.keyboard.press("Escape");
+  await p.locator(".preferences").waitFor({state:"hidden"});
+  assert.equal(await msg.inputValue(),"Line one\nLine two");
   await msg.fill("saved");
   await emit();
   await p.getByText("Reconnecting to the lesson…").waitFor();
@@ -330,6 +343,7 @@ try {
     }), "Only the conversation should scroll at "+width+"×"+height);
   }
   const switching = p.waitForRequest((r) => r.url().endsWith("/provider"));
+  await p.getByRole("button", { name: "Lesson settings" }).click();
   await p.getByLabel("Runner", { exact: true }).selectOption("claude");
   await switching;
   await p.getByLabel("Lesson history").click();
