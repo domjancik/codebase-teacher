@@ -165,7 +165,7 @@ test("whole-lesson notes rebuild older topics, preserve sources and respect edit
   const lesson = structuredClone(initial);
   lesson.target.mode = "Explain";
   lesson.target.mergeBase = null;
-  lesson.target.track = {trackId:"application-shell",repositoryId:"dashboard",title:"App",description:"",paths:[]};
+  lesson.target.track = {trackId:"application-shell",topics:["Dashboard boot","Routing","Layout"],repositoryId:"dashboard",title:"App",description:"",paths:[]};
   const base = {role:"teacher" as const, time:1, evidence:handler.evidence};
   lesson.messages = [
     {...base,id:"1",text:"First explanation.",startedTopics:["Dashboard boot"]},

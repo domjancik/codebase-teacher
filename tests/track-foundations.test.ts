@@ -1,3 +1,4 @@
+import "./use-example";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -39,7 +40,7 @@ test("order overview teaches shared stages and follows a requested provider at t
   put(adapter, "export class PixieWebhookAdapter {}");
   for (let i = 0; i < 15; i++)
     put(
-      root + "intake/__tests__/pixieWebhook" + i + ".test.ts",
+      root + "ingestion-service/__tests__/pixieWebhook" + i + ".test.ts",
       "test('pixie');",
     );
   for (const [file, ...markers] of stages)

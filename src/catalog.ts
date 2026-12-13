@@ -15,12 +15,8 @@ export async function loadCatalog(): Promise<Catalog> {
     return { repositories: [] };
   }
 }
-export function isMono(r: CatalogRepository) {
-  return /^demo-mono$/i.test(r.id) || /^demo-mono$/i.test(r.name);
-}
-// Default repository on a fresh setup: demo-mono when present, else the first.
 export function defaultRepository(c: Catalog) {
-  return c.repositories.find(isMono) ?? c.repositories[0] ?? null;
+  return c.repositories[0] ?? null;
 }
 // Repositories grouped by system. Catalog order is preserved for systems,
 // repositories and tracks; the backend decides what leads.

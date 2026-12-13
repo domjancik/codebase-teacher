@@ -1,4 +1,5 @@
 import { defaultVoice, speechVoices } from "../shared/speech-voices";
+import { links, pack } from "./pack";
 import { pullSuggestions } from "./pull-requests";
 import {configExamples,configTarget} from "./config-examples";
 import {configScene} from "../shared/config-examples";
@@ -86,6 +87,8 @@ app.get("/api/catalog", async (_req, res) => res.json(await catalog()));
 app.get("/api/config", (_req, res) =>
   res.json({
     target: config.target,
+    links,
+    pack: pack ? {id:pack.id, version:pack.version, schemaVersion:pack.schemaVersion} : null,
     provider: config.runner.provider,
     voice: !!process.env.OPENAI_API_KEY,
   }),

@@ -51,7 +51,7 @@ export function ConfigExamples({
       <header>
         <FileCode2 size={16} />
         <strong>Committed values</strong>
-        <code>demo-cd · {examples[0].revision.slice(0, 8)}</code>
+        <code>{examples[0].repository.split("/").at(-1)} · {examples[0].revision.slice(0, 8)}</code>
       </header>
       {examples.map((e, index) => {
         const end = e.start + e.lines.length - 1;
@@ -62,7 +62,7 @@ export function ConfigExamples({
           >
             <a
               href={
-                "https://github.com/sample-org/demo-cd/blob/" +
+                "https://" + e.repository + "/blob/" +
                 e.revision +
                 "/" +
                 e.path +

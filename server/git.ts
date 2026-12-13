@@ -1,3 +1,4 @@
+import { course as courseFor, pack, repositories, remote } from "./pack";
 import { foundations } from "./foundations";
 import { realpath, access } from "node:fs/promises";
 import path from "node:path";
@@ -307,7 +308,7 @@ export async function evidence(
   const mergeBase = guides ? null : target.mergeBase;
   const paths = target.track?.paths ?? [];
   const { files, changed, beforeOnly, diffs } = await pinnedIndex(checkout, head, mergeBase, paths, signal);
-  const course = target.track ? foundations(target.track.repositoryId, target.track.trackId) : [];
+  const course = target.track ? foundations(target.track.repositoryId, target.track.trackId, target.track.pack) : [];
   const stages = mergeBase ? [] : course;
   const overviewTrack = stages.length > 0 && (!query || query === target.track?.description);
   const schemaQuery = /\b(schemas?|tables?|erds?|entity.relationship)\b/i.test(query);
@@ -433,7 +434,7 @@ export async function evidence(
     const supporting = (file: string) => gitSourceKind(file) !== "code" ||
       /(?:^|\/)(?:fixtures?|__fixtures__|generated|test-fixtures|__tests__)(?:\/|$)|\/index\.|Skeleton\./i.test(file);
     // A broad webhook question should keep provider-specific files optional.
-    const focus = terms.filter(term => !/^(the|for|and|what|does|how|can|this|show|about|with|from|where|why|that|are|explain|work|which|when|into|please|order|orders|provider|service)$/.test(term));
+    const focus = terms.filter(term => !/^(the|for|and|what|does|how|can|this|show|about|with|from|where|why|that|are|explain|work|which|when|into|please|provider|service)$/.test(term));
     const matches = overviewTrack ? [] : ranked.filter(({file}) => {
       if (symbolFiles.has(file)) return true;
       if (supporting(file) && !/\b(tests?|fixtures?|specs?|skeletons?)\b/i.test(query)) return false;
@@ -486,10 +487,9 @@ export async function evidence(
           return score ? [{ index, score }] : [];
         })
         .sort((a, b) => b.score - a.score);
-      if (target.track?.trackId === "architecture-fundamentals") {
-        const section = file.endsWith("/communication-patterns.md") ? "### `demo-cd` interaction"
-          : file.endsWith("/architecture-guidelines.md") ? "## Data Ownership" : "";
-        const index = section ? lines.findIndex(line => line.trim() === section) : -1;
+      for (const section of courseFor(target.track)?.sections ?? []) {
+        if (section.path !== file) continue;
+        const index = lines.findIndex(line => line.trim() === section.heading);
         if (index >= 0) offsets.add(Math.max(0,index - 48));
       }
       if (headings.length && headings[0].index >= 32)
@@ -691,16 +691,8 @@ export async function investigateGit(
     /release|version|bump|commit|deploy|image.tag|build|lint|scope/i.test(
       query,
     );
-  const paths = [
-    ".github/actions/release-demo/action.yml",
-    ".github/workflows/ci.yml",
-    ".github/workflows/build.yml",
-    ".github/workflows/deploy.yml",
-    ".github/workflows/deploy.yaml",
-    ".github/workflows/pr-checks.yml",
-    ".github/workflows/checks.yml",
-    "package.json",
-  ];
+  const hints = repositories.some(r=>remote(r)===repo) ? pack : undefined;
+  const paths = [...(hints?.releasePaths ?? []), ".github/workflows/ci.yml", ".github/workflows/deploy.yml", "package.json"];
   const score = (line: string) =>
     terms.reduce(
       (n, t) => n + (line.includes(t) ? Math.min(12, t.length) : 0),
@@ -751,9 +743,8 @@ export async function investigateGit(
       .map((line, index) => {
         const match =
           release &&
-          /demoScope:|DEMO_BUMP.*none|DEMO_SERVICES=|uses: .*release-demo|uses: .*demo-cd.*deploy|commitlint|semantic-pull-request|image\.tag|^image:|DEMO_SCOPES:/.test(
-            line,
-          );
+          (/commitlint|semantic-pull-request|image\.tag|^image:/.test(line) ||
+            hints?.releaseHints?.some(h=>line.includes(h)));
         return { index, weight: (match ? 60 : 0) + score(line.toLowerCase()) };
       })
       .sort((a, b) => b.weight - a.weight);

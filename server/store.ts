@@ -1,3 +1,4 @@
+import { attachCurriculum } from "./pack";
 import type { Attempt } from "./memory";
 import { DatabaseSync } from "node:sqlite";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -45,7 +46,9 @@ function persist(l: Lesson) {
 export function load(id: string): Lesson {
   const r = db.prepare("SELECT state FROM lessons WHERE id=?").get(id);
   if (!r) throw Error("Lesson not found.");
-  return JSON.parse(String(r.state));
+  const lesson: Lesson = JSON.parse(String(r.state));
+  attachCurriculum(lesson.target);
+  return lesson;
 }
 export function history() {
   return db

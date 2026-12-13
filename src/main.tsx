@@ -46,6 +46,7 @@ import {
 import type { Lesson, TargetInput, Provider } from "../shared/types";
 import { request } from "./api";
 import { watchLesson } from "./lesson-events";
+import { setRepositoryLinks } from "./RepositoryLinks";
 import { Target } from "./Target";
 import { Board } from "./Board";
 import { TeacherCustomizer } from "./TeacherCustomizer";
@@ -275,6 +276,7 @@ function App() {
       try {
         const [c, cat] = await Promise.all([request("config"), loadCatalog()]);
         if(!mounted)return;
+        setRepositoryLinks(c.links);
         setCatalog(cat);
         setInitial(c.target);
         setP(c.provider);

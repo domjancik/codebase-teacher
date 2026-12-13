@@ -1,3 +1,4 @@
+import { pack, repositories, remote } from "./pack";
 import { z } from "zod";
 import type {
   Lesson,
@@ -16,7 +17,9 @@ export function wantsInvestigation(text: string) {
     )
   )
     return false;
-  return /(?:^|\b(?:please|let.s|can you|could you|we should) )\b(?:investigate|audit)\b(?! (?:means?|logs?|trail)\b)|\bbeyond (?:the )?(?:guides?|docs?|lesson)\b|\b(?:check|compare|verify|inspect|look at|read|validate|confirm|cross.check)\b.{0,120}(?:repositories|repos?\b|workflows?|implementation|(?:actual |the )?code\b|filesystem|demo-[\w*]+|against (?:the )?code)|\b(?:is|are)\b.{0,24}(?:guide|docs?).{0,20}(?:accurate|correct|outdated)/i.test(
+  if (/\b(?:check|verify|inspect|read|compare|look at)\b/i.test(text) &&
+      investigationNames.some(name=>new RegExp("\\b"+name+"\\b","i").test(text))) return true;
+  return /(?:^|\b(?:please|let.s|can you|could you|we should) )\b(?:investigate|audit)\b(?! (?:means?|logs?|trail)\b)|\bbeyond (?:the )?(?:guides?|docs?|lesson)\b|\b(?:check|compare|verify|inspect|look at|read|validate|confirm|cross.check)\b.{0,120}(?:repositories|repos?\b|workflows?|implementation|(?:actual |the )?code\b|filesystem|[\w-]+-\*|against (?:the )?code)|\b(?:is|are)\b.{0,24}(?:guide|docs?).{0,20}(?:accurate|correct|outdated)/i.test(
     text,
   );
 }
@@ -165,24 +168,23 @@ export async function investigate(
   const names = investigationNames.filter(
     (name) =>
       new RegExp("\\b" + name + "\\b", "i").test(request) ||
-      (name.startsWith("demo-") && request.includes("demo-*")),
+      [...request.matchAll(/\b([\w-]+-)\*/gi)].some(m=>name.startsWith(m[1].toLowerCase())),
   );
-  if (
-    /deployment|demo-cd|release|version bump/i.test(query) &&
-    !/\bonly\b|do not (?:read|check)|don.t (?:read|check)/i.test(request)
-  ) {
-    if (l.target.repo.endsWith("/sample-org/demo-mono"))
-      names.push("demo-cd");
-    if (l.target.repo.endsWith("/sample-org/demo-cd"))
-      names.push("demo-mono");
+  if (!/\bonly\b|do not (?:read|check)|don.t (?:read|check)/i.test(request)) {
+    const primary = repositories.find(r=>remote(r)===l.target.repo);
+    for (const relation of pack?.relations ?? []) {
+      if (primary && relation.repositories.includes(primary.id) &&
+          relation.keywords.some(k=>query.toLowerCase().includes(k.toLowerCase())))
+        names.push(...relation.repositories.filter(id=>id!==primary.id));
+    }
   }
   const short = (repo: string) => repo.split("/").at(-1)!;
   const needed = [...new Set([...names, ...thread.missing])].filter(
     (name) => !thread.pins.some((p) => short(p.repo) === name),
   );
-  if (l.configPin && needed.includes("demo-cd")) {
+  if (l.configPin && needed.includes(short(l.configPin.repo))) {
     thread.pins.push(l.configPin);
-    needed.splice(needed.indexOf("demo-cd"),1);
+    needed.splice(needed.indexOf(short(l.configPin.repo)),1);
   }
   for (const peer of await investigationPeers(needed, l.target)) {
     signal.throwIfAborted();
@@ -218,9 +220,7 @@ export async function investigate(
     )
       return false;
     return (
-      !/\b(?:only (?:use |check |read )?(?:demo-mono|demo-cd|dashboard|monitor)|(?:demo-mono|demo-cd|dashboard|monitor) only)\b/i.test(
-        request,
-      ) || names.includes(name)
+      !investigationNames.some(id=>new RegExp("\\b(?:only (?:use |check |read )?"+id+"|"+id+" only)\\b","i").test(request)) || names.includes(name)
     );
   });
   const groups = await Promise.all(

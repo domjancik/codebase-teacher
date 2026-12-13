@@ -14,12 +14,12 @@ npm run dev
 
 Open **http://127.0.0.1:4317**. Development mode watches the client bundle and the Node server. To run a built client, use `npm run build` followed by `npm start`. Set `PORT` to change the loopback port.
 
-
+The picker accepts a local Git checkout. Install an optional [knowledge pack](PACKS.md) for a curated repository list and guided tracks. An optional `teacher.config.local.json` sets defaults. Copy `teacher.config.example.json` and edit the fields you need. The local override, `.env`, lesson database, and blob cache are gitignored.
 
 ## Pick a target
 
-
-
+1. Enter a local Git checkout, or choose a repository from the installed pack. Catalog discovery checks sibling clones by Git remote. Set `TEACHER_CHECKOUT_ROOT` to search another directory.
+2. Select a track or the whole repository. Guide tracks teach from pinned documentation and cite its lines. Code tracks scope the board and follow-up searches to the selected paths.
 3. For a GitHub PR, choose **Pull request** and browse **Open** or **Recently merged**, or enter an HTTPS URL or positive number. **Needs fetch** means a base or head commit is missing locally. The picker leaves your checkout unchanged. Each PR has its own Explain checklist covering scope, changed behavior, tests and remaining risks. The walkthrough uses the whole PR diff across workspace boundaries. A number uses the checkout’s upstream remote when present, then origin. Authenticated `gh` resolves base and head commits. A fork checkout must match the PR’s base or verified head repository.
 4. To compare two local refs offline, choose **Pull request**, expand **Explicit Git refs**, and supply both refs. A self-hosted GitLab merge request or Bitbucket pull request URL can accompany those refs when it matches a checkout remote. To study one commit, choose **Current HEAD** for the checked-out commit or **Other ref** for a branch, tag, or SHA.
 5. Select **Explain**, **Teach-back**, or **Align a feature**. Choose **Audience** and **Runner** at the bottom of the picker, then select **Start lesson**. During a lesson, open **Lesson settings** with the sliders beside Send to change the runner, lesson pace or quick checks.
@@ -36,11 +36,11 @@ Back and Forward move between lessons and setup. The picker URL keeps the reposi
 
 ## How the teacher chooses examples
 
+Focused code tracks start with the subsystem’s purpose, the components that own each decision and a shared flow. Ask for a provider, exception or symbol at any point.
 
+A pack can specify paths and exact source anchors for each stage. Comparisons prioritize changed files. Saved lessons keep their checklist and scope. Start a new lesson to pick up revised paths and topics.
 
-The twelve revised tracks use `server/foundations.ts` to locate shared implementation excerpts in the selected revision. The catalog in `server/catalog.ts` defines the search boundaries. Comparisons prioritize changed files. If a handoff is missing from the evidence, the teacher should leave it open. Saved lessons keep their original scope and transcript. Start a new lesson to use revised paths.
-
-
+Run `npm run test:tracks` to check the available local tracks and their anchors against Git objects at HEAD.
 
 ## Learning memory and spaced review
 
@@ -68,7 +68,7 @@ Tap a dotted term such as **Argo Events** in a teacher reply for a built-in defi
 
 When a walkthrough cites a Markdown guide, the board uses the selected stop’s wording to locate the relevant passage. **Show context** expands the pinned excerpt and **Focus line** returns to the match. The source link opens that line at the pinned revision. If the match is ambiguous, the board keeps the broader excerpt visible.
 
-
+Packs can enable **Committed values** to show pinned YAML lines for HPA and image tags when a scene identifies a service. Select a file path to inspect the source. Live cluster state requires separate verification.
 
 **Add material** opens another scene or evidence excerpt beside the lesson. Use the evidence buttons for the current step to add its exact sources. **Keep on board** retains a teacher suggestion across turns. **Pin scene** holds the main view while the teacher works elsewhere. **Follow teacher** resumes navigation. Use **Make primary** to work from a companion diagram. Removing a material leaves the lesson history intact.
 
@@ -92,9 +92,9 @@ Choose a diagram node to **Focus connections**, **Explain this node** or **Expan
 
 ## Investigate a lesson claim
 
+Select **Investigate** to check the current topic or the question in your draft. You can also ask by voice or text, “Look beyond the guide. Compare the build and deployment workflows. What could we improve?” Follow-up questions stay in the investigation and can reuse citations from the same pinned revisions. Ask for recommendations explicitly when you want changes and acceptance checks. Each new question defaults to verification. **Resume lesson** or saying “back to the lesson” returns to your previous question and board. In the main chat, select a title under **Investigation** to reopen that report. **Resume lesson** brings you back to the link. **Reports** opens the latest report. Investigation turns stay separate from assessments, learning memory and the recap.
 
-
-
+The teacher reads committed files at the lesson revision across the primary repository. Named peers come from the installed pack under `TEACHER_CHECKOUT_ROOT` (defaulting to the parent of this project). Their remotes must match. Pack rules can link related repositories by topic. Each added repository keeps its own local HEAD from first use. The selected runner receives recent conversation and bounded source excerpts. A local HEAD may differ from the revision a remote workflow ran.
 
 Expand a citation to inspect the excerpt or open its pinned lines. The report separates documented behavior, implementation, test assertions, inferences and open questions. Proposals include a way to verify each change. Investigation reads Git objects only. It does not edit checkouts, run proposed checks, inspect live environments or open PRs.
 

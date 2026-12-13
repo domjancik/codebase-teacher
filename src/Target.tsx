@@ -47,7 +47,7 @@ const said: Record<Mode, (guide: boolean) => string> = {
     "Tell me what the feature should do and I’ll compare it with the code.",
 };
 type Revision = "head" | "pr" | "ref";
-// Fresh setup (no operator target) lands on demo-mono with a HEAD walkthrough.
+// Fresh setup (no operator target) uses catalog order with a HEAD walkthrough.
 // An operator-configured checkout keeps its path, PR and refs; when the path
 // matches a catalog entry the picker shows that entry, otherwise "Custom".
 function initialRepository(initial: TargetInput, catalog: Catalog) {

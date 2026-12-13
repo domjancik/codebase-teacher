@@ -4,117 +4,11 @@ import { config, root } from "./config";
 import { git, remoteId } from "./git";
 import type {
   CatalogRepository,
-  LearningTrack,
   LessonTarget,
   TrackSelection,
 } from "../shared/types";
 
-function track(
-  id: string,
-  title: string,
-  description: string,
-  ...paths: string[]
-): LearningTrack {
-  return { id, title, description, paths };
-}
-
-function guideTrack(
-  id: string,
-  title: string,
-  description: string,
-  ...guides: string[]
-): LearningTrack {
-  return {
-    ...track(
-      id,
-      title,
-      description,
-      ...guides.map((file) => "docs/guides/" + file + ".md"),
-    ),
-    source: "pinned-guides",
-  };
-}
-
-const repositories: {id:string;owner:string;name:string;system:string;tracks:LearningTrack[]}[] = [
-  {
-    "id": "demo-mono",
-    "owner": "sample-org",
-    "name": "demo-mono",
-    "system": "Demo",
-    "tracks": [
-      {
-        "id": "architecture-fundamentals",
-        "title": "Architecture fundamentals",
-        "description": "Explore Architecture fundamentals",
-        "paths": [
-          "docs/guides/architecture-guidelines.md",
-          "docs/guides/communication-patterns.md"
-        ],
-        "source": "pinned-guides"
-      },
-      {
-        "id": "deployment-model",
-        "title": "Deployment model",
-        "description": "Explore Deployment model",
-        "paths": [
-          "docs/guides/deployment.md",
-          "docs/guides/release-workflows.md"
-        ],
-        "source": "pinned-guides"
-      },
-      {
-        "id": "billing",
-        "title": "Billing routes and storage",
-        "description": "Explore Billing routes and storage",
-        "paths": [
-          "modules/billing/src/routes",
-          "modules/billing/src/services",
-          "modules/billing/src/db"
-        ]
-      },
-      {
-        "id": "order-lifecycle",
-        "title": "Order lifecycle",
-        "description": "Explore Order lifecycle",
-        "paths": [
-          "modules/orders/src"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "demo-cd",
-    "owner": "sample-org",
-    "name": "demo-cd",
-    "system": "Demo",
-    "tracks": [
-      {
-        "id": "runtime",
-        "title": "Runtime",
-        "description": "Follow startup",
-        "paths": [
-          "src"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "dashboard",
-    "owner": "sample-org",
-    "name": "dashboard",
-    "system": "Demo",
-    "tracks": [
-      {
-        "id": "runtime",
-        "title": "Runtime",
-        "description": "Follow startup",
-        "paths": [
-          "src"
-        ]
-      }
-    ]
-  }
-];
+import { pack, repositories } from "./pack";
 
 async function matches(checkout: string, repo: (typeof repositories)[number]) {
   const names = (await git(checkout, "remote"))
@@ -198,7 +92,15 @@ export async function catalog(
               name: repo.name,
               system: repo.system,
               checkoutPath: checkout,
-              tracks,
+              tracks: tracks.map(
+                ({ id, title, description, paths, source }) => ({
+                  id,
+                  title,
+                  description,
+                  paths,
+                  ...(source && { source }),
+                }),
+              ),
             };
         } catch {
           /* Unavailable checkouts stay accessible through the custom target form. */
@@ -230,5 +132,10 @@ export async function applyTrack(
     description: chosen.description,
     paths: chosen.paths,
     ...(chosen.source && { source: chosen.source }),
+    ...(pack && {
+      pack: { id: pack.id, version: pack.version },
+      topics: chosen.topics,
+      summary: chosen.summary,
+    }),
   };
 }

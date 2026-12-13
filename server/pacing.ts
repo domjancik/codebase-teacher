@@ -1,3 +1,4 @@
+import { course } from "./pack";
 import type { Lesson, EvidenceRef } from "../shared/types";
 import type { Output } from "./runner";
 
@@ -77,18 +78,15 @@ export function pacedReply(
   };
 }
 
-// A short worked example for the pinned guides. If either passage changes,
-// the ordinary grounded teacher handles the revision.
-export function architectureIntro(
+// A worked example applies only when every quote still matches the pinned guides.
+export function guidedIntro(
   lesson: Lesson,
   sources: EvidenceRef[],
   text: string,
 ): Output | undefined {
-  if (
-    lesson.target.track?.trackId !== "architecture-fundamentals" ||
-    lesson.target.track.source !== "pinned-guides"
-  )
-    return;
+  const track = lesson.target.track;
+  const intro = course(track)?.intro;
+  if (!intro || track?.source !== "pinned-guides") return;
   const previous = lesson.messages.filter(
     (m) => !m.superseded && !m.failure && m.role === "teacher",
   );
@@ -96,102 +94,33 @@ export function architectureIntro(
   const next =
     previous.length === 1 &&
     lesson.board.find((s) => s.id === previous[0].sceneId)?.title ===
-      "Who owns the next step?" &&
+      intro.first.title &&
     /^(continue|next|go on)[.!]?$/i.test(text.trim());
   if (!first && !next) return;
-  const guide = (path: string, ...quotes: string[]) =>
-    sources.find(
+  const evidence = new Map<string, string>();
+  for (const passage of intro.passages) {
+    const ref = sources.find(
       (e) =>
         e.kind === "guide" &&
-        e.path === "docs/guides/" + path + ".md" &&
-        quotes.every((q) => e.text.includes(q)),
+        e.path === passage.path &&
+        passage.quotes.every((q) => e.text.includes(q)),
     );
-  const ownership = guide(
-    "architecture-guidelines",
-    "`modules/` own business behavior",
-  );
-  const bridge = guide(
-    "communication-patterns",
-    "an order event is published to RabbitMQ",
-    "`demo-cd` infrastructure consumes it via Argo Events",
-    "Argo then sends an HTTP request to the ingestion service",
-    "onOrderCreated",
-  );
-  if (!ownership || !bridge) return;
-  const claims: Output["claims"] = [
-    {
-      text: "A workspace owns a part of the business. For example, Orders announces a connection by publishing an event to RabbitMQ, the message broker.",
-      kind: "intended",
-      evidence: [ownership.id, bridge.id],
-    },
-    {
-      text: "Argo Events picks up the event for demo-cd and sends an HTTP request to Shipping.",
-      kind: "intended",
-      evidence: [bridge.id],
-    },
-  ];
-  const flow: Output["flow"] = [
-    {
-      owner: "orders",
-      name: "Integration connected",
-      via: "start",
-      action: "Announce a connection",
-      claim: 0,
-    },
-    {
-      owner: "Messaging",
-      name: "RabbitMQ",
-      via: "event",
-      action: "Receive the event",
-      claim: 0,
-    },
-    {
-      owner: "demo-cd",
-      name: "Argo Events",
-      via: "event",
-      action: "Consume the event",
-      claim: 1,
-    },
-    {
-      owner: "orders",
-      name: "Ingestion service",
-      via: "HTTP",
-      action: "Receive the request",
-      claim: 1,
-    },
-  ];
-  const slower = next && lesson.pace === "slower";
-  if (next) {
-    claims[0] = {
-      text: "Orders publishes the event to RabbitMQ.",
-      kind: "intended",
-      evidence: [bridge.id],
-    };
-    if (slower) {
-      claims.splice(0, 2, {
-        text: "In demo-cd, Argo Events picks up the message that Orders sent to RabbitMQ.",
-        kind: "intended",
-        evidence: [bridge.id],
-      });
-      flow.pop();
-      flow.forEach((s) => (s.claim = 0));
-    }
+    if (!ref) return;
+    evidence.set(passage.id, ref.id);
   }
+  const scene = first
+    ? intro.first
+    : (lesson.pace === "slower" && intro.slower) || intro.next;
   return {
-    claims: first ? claims.slice(0, 1) : claims,
-    flow: first ? flow.slice(0, 2) : flow,
-    title: first
-      ? "Who owns the next step?"
-      : "How the event crosses workspaces",
-    goal: "Trace the boundary between publishing and delivery",
+    ...scene,
+    claims: scene.claims.map((c) => ({
+      text: c.text,
+      kind: "intended",
+      evidence: c.evidence.map((id) => evidence.get(id)!),
+    })),
     owners: [],
     invariants: [],
     unknowns: [],
-    question: first
-      ? "Which workspace is responsible for announcing a new connection?"
-      : slower
-        ? "Which component picks up the message from RabbitMQ?"
-        : "If the last step uses HTTP, does Orders have to wait for ingestion to finish?",
     scene: "timeline",
     next: "open",
     edges: [],

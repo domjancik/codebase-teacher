@@ -1,6 +1,7 @@
 import type { BoardScene, Lesson } from "./types";
 
 export type ConfigExample = {
+  repository: string;
   path: string;
   revision: string;
   environment: string;
@@ -36,10 +37,7 @@ export function configScene(l: Lesson, scene?: BoardScene) {
     !!scene &&
     scene.revision === l.target.head &&
     l.target.mode === "Explain" &&
-    [
-      "github.com/sample-org/demo-mono",
-      "github.com/sample-org/demo-cd",
-    ].includes(l.target.repo) &&
+    !!l.target.deploymentExamples &&
     scene.steps.some((s) => {
       const keys = configKeys(s.label);
       return keys.hpa || keys.image;

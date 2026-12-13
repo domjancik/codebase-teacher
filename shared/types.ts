@@ -33,8 +33,13 @@ export type CatalogRepository = {
   tracks: LearningTrack[];
 };
 export type LessonTarget = {
+  deploymentExamples?: boolean;
   prTitle?: string;
-  track?: TrackSelection & Omit<LearningTrack, "id">;
+  track?: TrackSelection & Omit<LearningTrack, "id"> & {
+    pack?: { id: string; version: string };
+    topics?: string[];
+    summary?: string;
+  };
   input: TargetInput;
   repo: string;
   checkout: string;

@@ -1,16 +1,19 @@
 import type { Element, Root, Text } from "hast";
 
-// GitHub owners verified against the Sample checkout remotes. This also
-// includes infrastructure repositories with no selectable lesson tracks.
 const owners = new Map<string, string>();
-for (const name of ["demo-mono","demo-cd","demo-infra"]) owners.set(name,"sample-org");
-owners.set("demo-db","sample-team");
-const mention = new RegExp(
-  String.raw`(?<![\w./@-])(?:(sample-org|sample-team)/)?(${[...owners.keys()].join("|")})(?![\w/-]|\.\w)`,
-  "gi",
-);
+let mention: RegExp | undefined;
+
+export function setRepositoryLinks(links: Record<string,string> = {}) {
+  owners.clear();
+  for (const [id, owner] of Object.entries(links))
+    if (/^[a-z0-9_-]+$/.test(id) && /^[a-z0-9_-]+$/.test(owner)) owners.set(id,owner);
+  mention = owners.size ? new RegExp(
+    String.raw`(?<![\w./@-])(?:([\w-]+)/)?(${[...owners.keys()].join("|")})(?![\w/-]|\.\w)`, "gi"
+  ) : undefined;
+}
 
 export function repositoryParts(text: string) {
+  if (!mention) return [{text}] as {text:string;href?:string}[];
   const parts: { text: string; href?: string }[] = [];
   let from = 0;
   for (const match of text.matchAll(mention)) {

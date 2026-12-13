@@ -569,7 +569,7 @@ test("Explain keeps sourced behavior when the design rationale is missing", asyn
 test("guided Explain recovery keeps optional checks and reindexes surviving topics", async () => {
   for (const checks of [true, false]) {
     const x = await newLesson({...f.input,baseRef:null}, "Explain", "codex", "Dev");
-    x.target.track = {trackId:"application-shell",repositoryId:"dashboard",paths:["src"],
+    x.target.track = {trackId:"application-shell",topics:["Dashboard boot","Routing","Layout"],repositoryId:"dashboard",paths:["src"],
       title:"Dashboard",description:"Boot and routes"};
     x.checks = checks;
     save(x);
@@ -968,7 +968,7 @@ test("Explain streams the same grounded route and pace that are committed", asyn
 test("Explain checklist follows delivered claims across detours, pacing and revisions", async()=>{
   const {lessonProgress}=await import("../shared/progress");
   const x=await newLesson({...f.input,baseRef:null},"Explain","codex","Developer");
-  x.target.track={trackId:"application-shell",repositoryId:"dashboard",paths:["src"],title:"Dashboard",description:"Boot and routes"};
+  x.target.track={trackId:"application-shell",topics:["Dashboard boot","Routing","Layout"],repositoryId:"dashboard",paths:["src"],title:"Dashboard",description:"Boot and routes"};
   x.pace="slower";
   x.checks=false;
   save(x);
@@ -1072,7 +1072,7 @@ test("graph questions reuse existing nodes while new subjects and redraws stay i
 test("Explain keeps a check open until the learner demonstrates the topic", async()=>{
   const {lessonProgress}=await import("../shared/progress");
   const x=await newLesson({...f.input,baseRef:null},"Explain","codex","Developer");
-  x.target.track={trackId:"application-shell",repositoryId:"dashboard",paths:["src"],title:"Dashboard",description:"Boot and routes"};
+  x.target.track={trackId:"application-shell",topics:["Dashboard boot","Routing","Layout"],repositoryId:"dashboard",paths:["src"],title:"Dashboard",description:"Boot and routes"};
   save(x);
   const [topic,second]=lessonProgress(x)!.topics;
   async function turn(text:string, quote:string|null, revises?:string) {
@@ -1102,12 +1102,12 @@ test("Explain keeps a check open until the learner demonstrates the topic", asyn
 });
 
 test("a saved deployment lesson with the last check unanswered stays on autoscaling", async()=>{
-  const {lessonProgress,outlines}=await import("../shared/progress");
+  const {lessonProgress}=await import("../shared/progress");
   const x=clone();
   x.target.mode="Explain";
   x.target.mergeBase=null;
-  x.target.track={trackId:"deployment-model",repositoryId:"demo-mono",paths:["src"],title:"Deployment",description:"Deployment"};
-  x.messages=outlines["deployment-model"].map(topic=>({
+  x.target.track={trackId:"deployment-model",topics:Array.from({length:8},(_,i)=>i===7?"Autoscaling":"Stage "+i),repositoryId:"demo-mono",paths:["src"],title:"Deployment",description:"Deployment"};
+  x.messages=x.target.track.topics!.map(topic=>({
     id:topic,role:"teacher",text:"What happens next?",time:1,evidence:[ref.id],coveredTopics:[topic]
   }));
   const progress=lessonProgress(x)!;

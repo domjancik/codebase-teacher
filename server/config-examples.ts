@@ -3,14 +3,15 @@ import { git, pin, secret, verifyAccess } from "./git";
 import { configKeys, type ConfigExample } from "../shared/config-examples";
 import type { BoardScene, Lesson, LessonTarget } from "../shared/types";
 
-const repo = "github.com/sample-org/demo-cd";
+import { deploymentRepo as repo, deploymentSources, pack } from "./pack";
 
 export async function configTarget(l: Lesson) {
+  if (!repo || !deploymentSources.includes(l.target.repo)) return;
   if (l.target.repo === repo) return l.target;
   const saved =
     l.investigation?.pins.find((t) => t.repo === repo) ?? l.configPin;
-  if (saved) return saved;
-  const [peer] = await investigationPeers(["demo-cd"], l.target);
+  if (saved?.repo === repo) return saved;
+  const [peer] = await investigationPeers([pack!.deployment!.repository], l.target);
   if (!peer) return;
   const target = await pin(
     { checkoutPath: peer.checkout, headRef: "HEAD", baseRef: null, pr: null },
@@ -39,7 +40,7 @@ export function snippet(raw: string, section: ConfigExample["section"]) {
 }
 
 export async function configExamples(target: LessonTarget, scene: BoardScene) {
-  if (target.repo !== repo) return [];
+  if (!repo || target.repo !== repo) return [];
   await verifyAccess(target);
   const regions = [
     ...new Set(
@@ -49,7 +50,7 @@ export async function configExamples(target: LessonTarget, scene: BoardScene) {
     ),
   ];
   if (regions.length > 1) return [];
-  const root = "regions/" + (regions[0] ?? "us-east-1");
+  const root = "regions/" + (regions[0] ?? pack!.deployment!.region);
   const files = (
     await git(target.checkout, "ls-tree", "-r", target.head, "--", root)
   )
@@ -134,6 +135,7 @@ export async function configExamples(target: LessonTarget, scene: BoardScene) {
         else
           result.push({
             ...block,
+            repository:repo,
             path: file.path,
             environment,
             service: file.service,

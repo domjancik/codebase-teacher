@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "id": "demo",
+  "version": "1.0.0",
+  "repositories": [
+    {
+      "id": "demo-mono",
+      "name": "demo-mono",
+      "system": "Demo",
+      "owner": "sample-org",
+      "tracks": [
+        {
+          "id": "architecture-fundamentals",
+          "title": "Architecture fundamentals",
+          "description": "Explore Architecture fundamentals",
+          "paths": [
+            "docs/guides/architecture-guidelines.md",
+            "docs/guides/communication-patterns.md"
+          ],
+          "source": "pinned-guides",
+          "topics": [
+            "Ownership",
+            "Messaging"
+          ],
+          "intro": {
+            "passages": [
+              {
+                "id": "ownership",
+                "path": "docs/guides/architecture-guidelines.md",
+                "quotes": [
+                  "`modules/` own business behavior"
+                ]
+              },
+              {
+                "id": "events",
+                "path": "docs/guides/communication-patterns.md",
+                "quotes": [
+                  "an order event is published to RabbitMQ",
+                  "`demo-cd` infrastructure consumes it via Argo Events",
+                  "Argo then sends an HTTP request to the ingestion service",
+                  "onOrderCreated"
+                ]
+              }
+            ],
+            "first": {
+              "title": "Who creates the order?",
+              "goal": "Trace an order event",
+              "question": "Which component acts next?",
+              "claims": [
+                {
+                  "text": "Orders publishes to the broker.",
+                  "evidence": [
+                    "ownership",
+                    "events"
+                  ]
+                }
+              ],
+              "flow": [
+                {
+                  "owner": "Orders",
+                  "name": "Orders",
+                  "via": "start",
+                  "action": "Start",
+                  "claim": 0
+                },
+                {
+                  "owner": "Broker",
+                  "name": "Broker",
+                  "via": "event",
+                  "action": "Deliver",
+                  "claim": 0
+                }
+              ]
+            },
+            "next": {
+              "title": "Event delivery",
+              "goal": "Trace an order event",
+              "question": "Which component acts next?",
+              "claims": [
+                {
+                  "text": "The router forwards the message.",
+                  "evidence": [
+                    "events"
+                  ]
+                },
+                {
+                  "text": "The router forwards the message.",
+                  "evidence": [
+                    "events"
+                  ]
+                }
+              ],
+              "flow": [
+                {
+                  "owner": "Orders",
+                  "name": "Orders",
+                  "via": "start",
+                  "action": "Start",
+                  "claim": 0
+                },
+                {
+                  "owner": "Broker",
+                  "name": "Broker",
+                  "via": "event",
+                  "action": "Deliver",
+                  "claim": 0
+                },
+                {
+                  "owner": "Router",
+                  "name": "Router",
+                  "via": "event",
+                  "action": "Deliver",
+                  "claim": 1
+                },
+                {
+                  "owner": "Shipping",
+                  "name": "Shipping",
+                  "via": "HTTP",
+                  "action": "Deliver",
+                  "claim": 1
+                }
+              ]
+            },
+            "slower": {
+              "title": "Event delivery",
+              "goal": "Trace an order event",
+              "question": "Which component acts next?",
+              "claims": [
+                {
+                  "text": "The router forwards the message.",
+                  "evidence": [
+                    "events"
+                  ]
+                }
+              ],
+              "flow": [
+                {
+                  "owner": "Orders",
+                  "name": "Orders",
+                  "via": "start",
+                  "action": "Start",
+                  "claim": 0
+                },
+                {
+                  "owner": "Broker",
+                  "name": "Broker",
+                  "via": "event",
+                  "action": "Deliver",
+                  "claim": 0
+                },
+                {
+                  "owner": "Router",
+                  "name": "Router",
+                  "via": "event",
+                  "action": "Deliver",
+                  "claim": 0
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "deployment-model",
+          "title": "Deployment model",
+          "description": "Explore Deployment model",
+          "paths": [
+            "docs/guides/deployment.md",
+            "docs/guides/release-workflows.md"
+          ],
+          "source": "pinned-guides",
+          "topics": [
+            "Publish",
+            "Release"
+          ]
+        },
+        {
+          "id": "billing",
+          "title": "Billing routes and storage",
+          "description": "Explore Billing routes and storage",
+          "paths": [
+            "modules/billing/src/routes",
+            "modules/billing/src/services",
+            "modules/billing/src/db"
+          ],
+          "topics": [
+            "Routes",
+            "Storage"
+          ]
+        },
+        {
+          "id": "order-lifecycle",
+          "title": "Order lifecycle",
+          "description": "Explore Order lifecycle",
+          "paths": [
+            "modules/orders/src"
+          ],
+          "topics": [
+            "Intake",
+            "Dispatch"
+          ],
+          "stages": [
+            {
+              "path": "modules/orders/src/intake.ts",
+              "anchors": [
+                "function intake"
+              ]
+            },
+            {
+              "path": "modules/orders/src/dispatch.ts",
+              "anchors": [
+                "function dispatch"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "demo-cd",
+      "name": "demo-cd",
+      "system": "Demo",
+      "owner": "sample-org",
+      "tracks": []
+    },
+    {
+      "id": "dashboard",
+      "name": "dashboard",
+      "system": "Demo",
+      "owner": "sample-org",
+      "tracks": []
+    }
+  ],
+  "deployment": {
+    "repository": "demo-cd",
+    "sources": [
+      "demo-mono",
+      "demo-cd"
+    ],
+    "region": "us-east-1"
+  },
+  "relations": [
+    {
+      "repositories": [
+        "demo-mono",
+        "demo-cd"
+      ],
+      "keywords": [
+        "deployment"
+      ]
+    }
+  ]
+}

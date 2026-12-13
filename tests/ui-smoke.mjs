@@ -56,7 +56,7 @@ await p.route("**/*", async (r) => {
     return r.fulfill({ path: "dist" + (path === "/" ? "/index.html" : path) });
   if (path === "/api/config")
     return r.fulfill({
-      json: { voice: true, provider: "codex", target: { checkoutPath: null } },
+      json: { links:{"demo-cd":"sample-org"},voice: true, provider: "codex", target: { checkoutPath: null } },
     });
   if (path === "/api/catalog") return r.fulfill({ json: { repositories: [{
     id:"demo-mono",name:"demo-mono",system:"Platform",checkoutPath:"/test",
@@ -622,7 +622,7 @@ try {
   lesson.messages.at(-1).evidence = ["src"];
   lesson.messages.at(-1).coveredTopics = ["From CI to demo-cd"];
   lesson.checks = false;
-  lesson.target.track = {repositoryId:"demo-mono",trackId:"deployment-model",title:"Deployment model",paths:[]};
+  lesson.target.track = {repositoryId:"demo-mono",trackId:"deployment-model",title:"Deployment model",topics:["PR builds","From CI to demo-cd","ArgoCD","Deploy","Test","Approve","Promote","Observe"],summary:"We covered ArgoCD.",paths:[]};
   lesson.seq++;
   await emit();
   const advance = p.getByRole("group",{name:"Lesson actions"}).getByRole("button",{name:"Continue"});

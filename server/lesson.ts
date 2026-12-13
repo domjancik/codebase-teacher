@@ -3,7 +3,8 @@ import { narration, walkthroughPrompt, walkthroughScene } from "./walkthrough";
 import { lessonProgress, learningSummary } from "../shared/progress";
 import { investigate, wantsInvestigation } from "./investigation";
 import { memory, memoryScope, reviewRanges, learningContext, recordAttempt } from "./memory";
-import { architectureIntro, pacedReply, pacing } from "./pacing";
+import { attachCurriculum } from "./pack";
+import { guidedIntro, pacedReply, pacing } from "./pacing";
 import { foundations } from "./foundations";
 import { claimStream } from "./partial";
 import { evidenceBasis } from "../shared/evidence";
@@ -80,7 +81,7 @@ export function question(l: Lesson) {
       " in your own words. What changes for the caller?"
     );
   }
-  if (track && !l.target.mergeBase && foundations(track.repositoryId, track.trackId).length)
+  if (track && !l.target.mergeBase && foundations(track.repositoryId, track.trackId, track.pack).length)
     return "Let’s start with " + track.title + ". In your own words, what is the goal of this flow?";
   if (track)
     return (
@@ -138,6 +139,7 @@ export async function newLesson(
       paths: [],
     };
   }
+  attachCurriculum(target);
   const sources = await evidence(target, "", undefined, reviewRanges(target));
   const primaryGuide =
     target.track?.source === "pinned-guides"
@@ -772,7 +774,7 @@ export function startTurn(
       const knownUrl = link && !/[?#@]/.test(link) ? link : l.target.pr;
       const guides = l.target.track?.source === "pinned-guides";
       const course = l.target.track && !l.target.mergeBase &&
-        foundations(l.target.track.repositoryId, l.target.track.trackId).length > 0;
+        foundations(l.target.track.repositoryId, l.target.track.trackId, l.target.track.pack).length > 0;
       const seekContext =
         !guides &&
         (!!link ||
@@ -867,7 +869,7 @@ export function startTurn(
         title:"Recall", goal:"Recall", scene:"timeline", question:due.question, next:"prediction",
         claims:[], assessments:[], flow:[], owners:[], invariants:[], unknowns:[], edges:[], scenarios:[],
       } : (!text || nextTopic === progress?.topics[1]) && !cards.length && guided && !focus && !adapter && !standingDirections
-        ? architectureIntro(l, bundle, text) : undefined;
+        ? guidedIntro(l, bundle, text) : undefined;
       const tracked = !!progress && guided;
       const replySchema = tracked ? trackedOutput : guided ? guidedOutput : output;
       const payload = {

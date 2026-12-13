@@ -65,7 +65,8 @@ test("quick explanations preserve sentence offsets across Markdown and saved hig
 });
 
 test("repository links preserve spoken text and respect existing links and code blocks", async () => {
-  const { linkRepositories, repositoryParts } = await import("../src/RepositoryLinks");
+  const { linkRepositories, repositoryParts, setRepositoryLinks } = await import("../src/RepositoryLinks");
+  setRepositoryLinks({"demo-cd":"sample-org","demo-mono":"sample-org","demo-infra":"sample-org","demo-db":"sample-team"});
   const md = "From **demo-mono** to `demo-cd` and demo-infra. [demo-cd](https://example.org)\n\n    demo-mono";
   const tree = toHast(fromMarkdown(md)) as Root;
   linkRepositories()(tree);
