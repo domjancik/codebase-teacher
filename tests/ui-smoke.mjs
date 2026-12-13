@@ -234,6 +234,11 @@ try {
     .locator("mark.spokenCue")
     .filter({ hasText: "Can Argo Events send HTTP requests?" })
     .waitFor();
+  await p.evaluate(() => nowAudio.onended());
+  await p.getByTitle("Replay full reply").click();
+  await p.locator("mark.spokenCue .savedTerm").first().waitFor();
+  await p.evaluate(() => nowAudio.onended());
+  await p.locator("mark.spokenCue").filter({ hasText: "Can Argo Events send HTTP requests?" }).first().waitFor();
   await p.getByLabel("Narration speed").selectOption("0.75");
   assert.equal(await p.evaluate(() => nowAudio.playbackRate), 0.75);
   await p.getByLabel("Hands-free").uncheck();

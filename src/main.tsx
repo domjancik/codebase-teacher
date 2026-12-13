@@ -676,13 +676,15 @@ function App() {
   );
   const controls = playback && (
     <div className="narration" role="group" aria-label="Narration">
-      <button
-        title={playback.finished ? "Replay reply" : playback.paused ? "Resume narration" : "Pause narration"}
-        onClick={() => playback.paused || playback.finished ? voice.current?.resume() : voice.current?.pause()}
-      >
-        {playback.paused || playback.finished ? <Play size={15} /> : <Pause size={15} />}
-      </button>
-      <button title="Repeat sentence" onClick={() => voice.current?.repeat()}>
+      {!playback.finished && (
+        <button
+          title={playback.paused ? "Resume narration" : "Pause narration"}
+          onClick={() => playback.paused ? voice.current?.resume() : voice.current?.pause()}
+        >
+          {playback.paused ? <Play size={15} /> : <Pause size={15} />}
+        </button>
+      )}
+      <button title="Replay full reply" onClick={() => voice.current?.replay()}>
         <RotateCcw size={15} />
       </button>
       <select aria-label="Narration speed" value={playback.rate} onChange={e => voice.current?.setRate(+e.target.value)}>

@@ -120,7 +120,7 @@ With voice connected, including **Listen only**, the teacher can acknowledge a l
 
 A dropped microphone connection reconnects automatically using the existing track and mute setting. Narration stays available while it reconnects. If audio fails, the player retries the current sentence twice. If the retries fail or the browser requires a click, press **Resume narration** to retry at the same sentence. Disconnecting stops recovery.
 
-While connected, click a sentence to start there, use the narration controls to change speed, or say “pause”, “resume”, “repeat” or “slower”. Reconnecting in the same lesson can resume from the current sentence.
+While connected, use the circular arrow to replay the full reply or click a sentence to start there. Use the narration controls to change speed, or say “pause”, “resume”, “repeat” or “slower”. Reconnecting in the same lesson can resume from the current sentence.
 
 For eligible Git-only replies, the default Codex CLI streams complete, source-checked claims as it writes the answer. The board and transcript commit when the full response passes validation. Private preparation, hints, skips, external evidence checks and runners using the final-result adapter wait for completion.
 

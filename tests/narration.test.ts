@@ -44,6 +44,13 @@ test("a validated prefix can pause, resume and extend into the final answer", as
   assert.equal(played.length, 4);
   played.at(-1)?.onended?.();
   assert.equal(playback.at(-1)?.finished, true);
+  voice.replay();
+  for (const text of ["One.", "Two.", "Three."]) {
+    assert.equal(captions.at(-1)?.text, text);
+    assert.equal(played.at(-1)?.playbackRate, 0.75);
+    played.at(-1)?.onended?.();
+  }
+  assert.equal(playback.at(-1)?.finished, true);
   voice.repeat();
   assert.equal(captions.at(-1)?.index, 2);
   voice.follow("b", "Draft.", true);

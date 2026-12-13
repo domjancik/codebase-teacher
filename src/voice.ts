@@ -329,12 +329,15 @@ export class LessonVoice {
   resume() {
     const n = this.narration;
     if (!n || this.closed) return;
-    if (n.finished) return this.seek(0);
+    if (n.finished) return this.replay();
     if (!n.paused) return;
     n.paused = false;
     this.notify();
     if (this.audio) void this.startAudio(this.audio);
     else if (!this.waitingForMore) void this.seek(n.index);
+  }
+  replay() {
+    return this.seek(0);
   }
   repeat() {
     if (this.narration) return this.seek(this.narration.index);
