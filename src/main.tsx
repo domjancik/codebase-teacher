@@ -225,8 +225,12 @@ function App() {
           (previous && next.seq > previous.seq && previous.messages.at(-1)?.id !== message?.id);
         const ready = !next.active && next.state !== "error" && (completed || recovered);
         session.cancelPartialUnless(partial?.id ?? (ready ? message?.id : undefined));
-        session.workingTurn(next.active, !partial && (previous?.active !== next.active ||
-          (event.type === "started" && event.turnId === next.active)));
+        const starting = !partial && (previous?.active !== next.active ||
+          (event.type === "started" && event.turnId === next.active));
+        const prompt = starting && message?.role === "learner"
+          ? next.messages.slice().reverse().find(m => m.role === "teacher" && !m.superseded && !m.failure)?.text
+          : undefined;
+        session.workingTurn(next.active, starting, prompt, message?.role === "learner" ? message.text : "");
         if (message?.role !== "teacher" || message.superseded) return;
         if (partial || (ready && spoken.current !== message.id)) {
           if (!partial) spoken.current = message.id;

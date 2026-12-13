@@ -1,10 +1,7 @@
+import { acknowledgments, clipPath, fallbackChoice, isAcknowledgment } from "../shared/acknowledgments";
 import { request } from "./api";
 import { VoiceTurn } from "./voice-turn";
 import { speechCues } from "../shared/speech";
-const acknowledgments = [
-  { text: "Looking into that.", src: "/voice/looking-into-that.mp3" },
-  { text: "Let me check.", src: "/voice/let-me-check.mp3" },
-];
 export type SpokenCue = { messageId: string | null; index: number; text: string };
 export type Playback = {
   messageId: string;
@@ -43,7 +40,7 @@ export class LessonVoice {
   private acknowledgmentTimer?: ReturnType<typeof setTimeout>;
   private acknowledgmentTurn: string | null = null;
   private lastAnnounced: string | null = null;
-  private nextClip = 0;
+  private decision?: AbortController;
   private closed = false;
   private speaking = false;
   private listening = true;
@@ -193,22 +190,37 @@ export class LessonVoice {
     this.stream?.getAudioTracks().forEach((t) => (t.enabled = on));
     if (!this.speaking) this.state(this.idleState);
   }
-  workingTurn(active: string | null, started: boolean) {
+  workingTurn(active: string | null, started: boolean, previous = "", input = "") {
     if (this.acknowledgmentTurn && this.acknowledgmentTurn !== active) this.stopSpeech();
     if (!started || !active || active === this.lastAnnounced || this.closed || !this.ready) return;
     this.lastAnnounced = active;
     if (this.audio || this.turn.hasFloor) return;
     this.acknowledgmentTurn = active;
+    let choice = fallbackChoice(previous, input);
+    const decision = new AbortController();
+    this.decision = decision;
+    void fetch("/api/lessons/" + this.id + "/voice/acknowledgment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({token: this.token, turn: active}),
+      signal: decision.signal,
+    }).then(async response => {
+      if (!response.ok) return;
+      const result = await response.json();
+      if (!decision.signal.aborted && isAcknowledgment(result.choice)) choice = result.choice;
+    }).catch(() => { /* The timer uses the local choice. */ });
     this.acknowledgmentTimer = setTimeout(() => {
+      decision.abort();
       if (this.closed || this.turn.hasFloor || this.acknowledgmentTurn !== active) return;
-      const clip = acknowledgments[this.nextClip];
-      this.nextClip = (this.nextClip + 1) % acknowledgments.length;
+      if (choice === "quiet") return;
       const audio = new Audio();
-      audio.src = clip.src;
-      void this.play(audio, { messageId: null, index: 0, text: clip.text });
+      audio.src = clipPath(choice);
+      void this.play(audio, { messageId: null, index: 0, text: acknowledgments[choice] });
     }, 650);
   }
   private releaseAudio() {
+    this.decision?.abort();
+    this.decision = undefined;
     clearTimeout(this.acknowledgmentTimer);
     this.acknowledgmentTurn = null;
     this.generation++;

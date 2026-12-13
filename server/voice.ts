@@ -1,3 +1,4 @@
+import { decideAcknowledgment } from "./acknowledgment";
 import WebSocket from "ws";
 import { speechCues } from "../shared/speech";
 import { randomUUID } from "node:crypto";
@@ -15,6 +16,19 @@ function key() {
     throw Error("Set OPENAI_API_KEY in .env to enable voice.");
   return process.env.OPENAI_API_KEY;
 }
+export async function voiceAcknowledgment(l: Lesson, turn: string, token: string, signal: AbortSignal) {
+  if (sockets.get(l.id)?.token !== token || l.active !== turn || !l.pendingTurn) return;
+  const { action, text } = l.pendingTurn;
+  if (action === "research") return "research";
+  if (action === "skip") return "advance";
+  if (action === "hint") return "unsure";
+  if (!text) return "quiet";
+  const previous = l.messages.slice().reverse().find(m =>
+    m.role === "teacher" && !m.superseded && !m.failure);
+  const prompt = previous?.text.trim().split(/\n\s*\n/).at(-1) ?? "";
+  return decideAcknowledgment(prompt, text, AbortSignal.any([signal, AbortSignal.timeout(650)]));
+}
+
 export function closeVoice(id: string, token?: string) {
   if (!token || pending.get(id) === token) pending.delete(id);
   const current = sockets.get(id);

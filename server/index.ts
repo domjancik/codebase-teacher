@@ -21,7 +21,7 @@ import {
   switchProvider,
 } from "./lesson";
 import { diagnostics } from "./doctor";
-import { connect, connectPlayback, closeVoice, speechAudio } from "./voice";
+import { voiceAcknowledgment, connect, connectPlayback, closeVoice, speechAudio } from "./voice";
 import { secret, verifyAccess } from "./git";
 const app = express(),
   port = Number(process.env.PORT || 4317);
@@ -270,6 +270,14 @@ router.post("/voice", async (req, res) => {
   }
   const sdp = z.string().min(20).max(64000).parse(req.body.sdp);
   res.json(await connect(load(id), sdp, token));
+});
+router.post("/voice/acknowledgment", async (req, res) => {
+  const { token, turn } = z.object({ token: z.string().uuid(), turn: z.string().uuid() }).parse(req.body);
+  const controller = new AbortController();
+  res.once("close", () => controller.abort());
+  const choice = await voiceAcknowledgment(load(res.locals.id), turn, token, controller.signal)
+    .catch(() => undefined);
+  if (!res.destroyed) res.json({ choice });
 });
 router.post("/voice/close", (req, res) => {
   closeVoice(res.locals.id, z.string().uuid().parse(req.body.token));

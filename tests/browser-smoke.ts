@@ -1,3 +1,4 @@
+import { acknowledgments } from "../shared/acknowledgments";
 // Operator-invoked live smoke. Uses a disposable checkout and a synthetic microphone.
 import { chromium } from "@playwright/test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -160,7 +161,7 @@ try {
       await marked.first().waitFor({state: "hidden"});
       await p.waitForFunction(n => document.querySelectorAll(".message.learner").length === n,
         i, { timeout: 45000 });
-      await p.locator(".captions").filter({hasText: i === 1 ? /^Looking into that\.$/ : /^Let me check\.$/})
+      await p.locator(".captions").filter({hasText: new RegExp("^(" + Object.values(acknowledgments).filter(Boolean).join("|") + ")$")})
         .waitFor({timeout:10000});
       await p.waitForFunction(n => document.querySelectorAll(".message.teacher:not([data-partial])").length === n + 1,
         i, { timeout: 175000 });
