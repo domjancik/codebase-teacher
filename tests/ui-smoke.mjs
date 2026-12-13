@@ -360,7 +360,8 @@ try {
       const style = getComputedStyle(document.querySelector(selector));
       const radius = parseFloat(style.getPropertyValue("--reveal-radius"));
       return style.opacity==="1" && style.maskImage.includes("radial-gradient") &&
-        (open ? radius >= (selector === ".rail" ? 180 : 140) && style.maskImage.includes("80%") : radius===0);
+        (open ? radius >= (selector === ".rail" ? 180 : 140) && style.maskImage.includes("80%") &&
+          style.maskImage.includes("rgba(0, 0, 0, 0.1)") : radius===0);
     },[selector,open]);
   };
   await p.mouse.move(center.x,center.y);

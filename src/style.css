@@ -1641,7 +1641,7 @@ button.saveConcept {
   --hole-x: var(--peek-x, 50%);
   --hole-y: var(--peek-y, 50%);
   mask-image: radial-gradient(circle var(--reveal-radius) at var(--hole-x) var(--hole-y),
-    transparent 0% 80%, rgb(0 0 0 / 15%) 85%, rgb(0 0 0 / 85%) 95%, black 100%);
+    rgb(0 0 0 / 10%) 0% 80%, rgb(0 0 0 / 23.5%) 85%, rgb(0 0 0 / 85%) 95%, black 100%);
   transition: --reveal-radius 180ms ease-out;
 }
 .floatingChat .rail[data-pointed-behind]:not(:focus-within):not(:hover) {
