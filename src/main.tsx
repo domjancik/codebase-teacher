@@ -1,3 +1,4 @@
+import { lessonFields, linkedLesson, linkedView, writeLocation } from "./location";
 import {lessonProgress} from "../shared/progress";
 import {LessonProgress} from "./LessonProgress";
 import { InvestigationBoard } from "./Investigation";
@@ -168,17 +169,24 @@ function App() {
     setListenOnly(false);
     level.current = 0;
   }
-  function enter(next: Lesson) {
+  function enter(next: Lesson, params?: URLSearchParams) {
+    const requested = params?.get("tab");
+    const selected = requested==="chat" || requested==="board" ? requested :
+      next.target.mode === "Explain" && !next.messages.at(-1)?.reviewId ? "board" : "chat";
+    if(params) next = {...next,view:linkedView(next,params)};
+    if(!params) writeLocation({panel:undefined});
+    writeLocation({lesson:next.id,tab:selected,report:next.investigation?.reports.find(r=>r.id===params?.get("report"))?.id},
+      params || current.current?.id===next.id && !setup ? "replace":"push");
     disconnect();
     epoch.current++;
     setLessonVersion(epoch.current);
     navigation.current++;
     setReconnecting(false);
     update(next);
-    localStorage.setItem("teacher.lesson", next.id);
+    try { localStorage.setItem("teacher.lesson", next.id); } catch { /* URL remains usable in private browsing. */ }
     setSetup(false);
     setOpenScene(null);
-    setTab(next.target.mode === "Explain" && !next.messages.at(-1)?.reviewId ? "board" : "chat");
+    setTab(selected);
     setPanel(null);
     setErr("");
     setRevises("");
@@ -189,23 +197,62 @@ function App() {
     audioTimer.current = null;
     setFirstAudioMs(null);
   }
+  async function restoreLocation() {
+    const version=++navigation.current;
+    const params=new URLSearchParams(location.search);
+    epoch.current++;
+    panelVersion.current++;
+    disconnect();
+    current.current=null;
+    setLesson(null);
+    setPanel(null);
+    setSetup(true);
+    setReconnecting(false);
+    setErr("");
+    setReady(false);
+    try {
+      let previous=null;
+      try { previous=localStorage.getItem("teacher.lesson"); } catch { /* Storage can be disabled. */ }
+      const id=linkedLesson(params,previous);
+      const next=id ? await request<Lesson>("lessons/"+encodeURIComponent(id)+"/open") : null;
+      if(version!==navigation.current)return;
+      if(next) enter(next,params);
+      else writeLocation({setup:"1"});
+      const p=params.get("panel");
+      if(p==="history" || p==="diagnostics" || (next && (p==="concepts" || p==="recap")))
+        void act(()=>openPanel(p,next));
+      setReady(true);
+    } catch(e) {
+      if(version!==navigation.current)return;
+      writeLocation({setup:"1"},"replace");
+      setErr((e as Error).message);
+      setReady(true);
+    }
+  }
+  useEffect(()=>{
+    if (!ready) return;
+    if (!setup && l) lessonFields(l.id,{tab,panel:panel??undefined});
+    else if(new URLSearchParams(location.search).has("setup")) writeLocation({panel:panel??undefined});
+  },[ready,setup,l?.id,tab,panel]);
   useEffect(() => {
+    const navigate=()=>void restoreLocation();
+    let mounted=true;
     void (async () => {
       try {
         const [c, cat] = await Promise.all([request("config"), loadCatalog()]);
+        if(!mounted)return;
         setCatalog(cat);
         setInitial(c.target);
         setP(c.provider);
         setHasVoice(c.voice);
-        const id = localStorage.getItem("teacher.lesson");
-        if (id) await openLesson("lessons/" + id + "/open");
+        window.addEventListener("popstate",navigate);
+        await restoreLocation();
       } catch (e) {
         setErr((e as Error).message);
-      } finally {
         setReady(true);
       }
     })();
-    return () => disconnect();
+    return () => {mounted=false;window.removeEventListener("popstate",navigate);disconnect();};
   }, []);
   useEffect(() => {
     if (!l || setup) return;
@@ -255,6 +302,7 @@ function App() {
         setErr(error.message);
         current.current = null;
         setLesson(null);
+        writeLocation({setup:"1"},"replace");
         setSetup(true);
       },
     });
@@ -388,28 +436,29 @@ function App() {
     if (!draft.trim() || setup) return;
     void act(() => command("answer", draft.trim()));
   }
-  async function openPanel(p: Panel) {
+  async function openPanel(p: Panel, lesson=l) {
     const version = ++panelVersion.current;
     setPanel(p);
     setDialog(null);
     setErr("");
     if (p === "history" || p === "diagnostics") {
-      const next = await request(p === "history" ? "lessons" : "diagnostics?provider=" + provider);
+      const next = await request(p === "history" ? "lessons" : "diagnostics?provider=" + (lesson?.provider??provider));
       if (panelVersion.current === version) setDialog(next);
     }
-    if (p === "recap" && l) {
-      setRecap(l.card.recap);
-      setDecisions(l.card.decisions.join("\n"));
-      setRV(l.card.version);
+    if (p === "recap" && lesson) {
+      setRecap(lesson.card.recap);
+      setDecisions(lesson.card.decisions.join("\n"));
+      setRV(lesson.card.version);
       setProposal(null);
       setRestoreVersion(undefined);
       setPractice([]);
-      const items = await request(path("practice"));
-      if (version === panelVersion.current && current.current?.id===l.id)
+      const items = await request("lessons/"+lesson.id+"/practice");
+      if (version === panelVersion.current && current.current?.id===lesson.id)
         setPractice(Array.isArray(items) ? items : []);
     }
   }
   function target() {
+    writeLocation({setup:"1"},"push");
     disconnect();
     if (l?.active) void request(path("cancel"), {});
     epoch.current++;
@@ -943,7 +992,7 @@ function App() {
             <section className={"board" + (presented ? " presented" : "")}>
               {narrow && progressView}
               <div className="boardScroll">
-                {l.investigation?<InvestigationBoard key={l.id+l.investigation.reports.length} lesson={l} resume={()=>switchView("resume")}/>:<>
+                {l.investigation?<InvestigationBoard key={lessonVersion} lesson={l} resume={()=>switchView("resume")}/>:<>
                 <div className="subject">
                   <h1>{track ? track.title : repoName}</h1>
                   {flowMessage ? (
@@ -1005,7 +1054,7 @@ function App() {
                     </button>
                   </div>
                 </div>
-                <Board key={l.id} l={l} openScene={openScene} spokenCue={spokenCue}
+                <Board key={lessonVersion} l={l} openScene={openScene} spokenCue={spokenCue}
                   onAsk={(scene, step, label, expand) => {
                     voice.current?.stopSpeech();
                     const text = expand

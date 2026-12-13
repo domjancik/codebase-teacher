@@ -348,6 +348,15 @@ try {
     "beta",
   );
   assert.equal(await p.locator(".message.teacher").count(), 1);
+  const linked = new URL(p.url());
+  assert.equal(linked.searchParams.get("lesson"),"beta");
+  assert.equal(linked.searchParams.get("tab"),"chat");
+  assert.equal(linked.searchParams.has("panel"),false);
+  await p.goBack();
+  await p.waitForFunction(()=>localStorage.getItem("teacher.lesson")==="alpha");
+  await p.goForward();
+  await p.waitForFunction(()=>localStorage.getItem("teacher.lesson")==="beta");
+  await p.getByText("Second lesson",{exact:true}).first().waitFor();
   failure = 403;
   await emit();
   await p.getByText("Simulated failure").waitFor();

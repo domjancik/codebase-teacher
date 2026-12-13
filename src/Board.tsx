@@ -1,3 +1,4 @@
+import { lessonFields } from "./location";
 import { Flow } from "./Flow";
 import { evidenceBasis } from "../shared/evidence";
 import { request } from "./api";
@@ -102,7 +103,8 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
   const [zoom, setZoom] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const [manual, setManual] = useState(l.view?.pinned ? l.view.scene : ""),
-    [step, setStep] = useState(0),
+    [step, setStep] = useState(()=>Math.max(0,
+      (l.board.find(s=>s.id===manual)??l.board[0])?.steps.findIndex(s=>s.id===l.view?.step)??0)) ,
     [play, setPlay] = useState(false),
     [source, setSource] = useState(""),
     [scenario, setScenario] = useState("");
@@ -150,6 +152,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
   const shownStep = visibleSteps[step]?.id;
   useEffect(() => {
     if (!scene || !shownStep || scene.id === l.partial?.sceneId) return;
+    lessonFields(l.id,{scene:scene.id,step:shownStep,pin:manual?"1":undefined,report:undefined});
     const timer = setTimeout(
       () =>
         void request("lessons/" + l.id + "/view", {
@@ -160,7 +163,7 @@ export function Board({ l, openScene, spokenCue, onAsk }: {
       100,
     );
     return () => clearTimeout(timer);
-  }, [scene?.id, shownStep, manual, l.id]);
+  }, [scene?.id, shownStep, manual, l.id, l.partial?.sceneId]);
   useEffect(() => {
     if (!target || manual) return;
     const element = body.current?.querySelector("[data-teacher-pointer]");

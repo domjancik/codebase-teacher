@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { lessonFields } from "./location";
+import { useEffect, useState } from "react";
 import type { Lesson, InvestigationReport } from "../shared/types";
 import "./investigation.css";
 
@@ -37,8 +38,20 @@ export function InvestigationBoard({
   resume: () => void;
 }) {
   const { pins, reports } = lesson.investigation!;
-  const [selected, select] = useState("");
+  const [selection, select] = useState(() => ({
+    count: reports.length,
+    id: new URLSearchParams(location.search).get("report"),
+  }));
+  const selected = selection.count === reports.length ? selection.id : null;
   const report = reports.find((r) => r.id === selected) ?? reports.at(-1);
+  useEffect(() => {
+    lessonFields(lesson.id, {
+      report: report?.id,
+      scene: undefined,
+      step: undefined,
+      pin: undefined,
+    });
+  }, [lesson.id, report?.id]);
   return (
     <section className="subject inquiry">
       <div className="actions">
@@ -69,7 +82,9 @@ export function InvestigationBoard({
         <select
           aria-label="Investigation report"
           value={report?.id}
-          onChange={(e) => select(e.target.value)}
+          onChange={(e) =>
+            select({ id: e.target.value, count: reports.length })
+          }
         >
           {reports.map((r, i) => (
             <option key={r.id} value={r.id}>

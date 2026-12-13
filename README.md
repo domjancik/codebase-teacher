@@ -28,6 +28,12 @@ Git reads come from commit objects. PR diffs start at the merge base. A deleted 
 
 The teacher uses `runner.codexModel` (`gpt-6.3-astra`), `runner.codexEffort` (`low`) and `runner.codexSpeed` (`standard`). The `fast` option depends on account access and may cost more. Restart after editing the configuration. **Diagnostics** shows the settings and timing for retrieval, generation, validation, first text and first audio.
 
+## Link to a lesson
+
+Copy the browser address to reopen a lesson on the same local teacher server. The link identifies the saved lesson and its current view, including the conversation or board tab, scene, step, pin and open panel. An active investigation also records its selected report. Links load the latest saved conversation. Older scenes can expire from board history.
+
+Back and Forward move between lessons and setup. The picker URL keeps the repository, track, mode and revision type. Checkout paths, typed refs, draft answers and voice sessions stay out of links. Opening the root address uses the last lesson saved by this browser.
+
 ## How the teacher chooses examples
 
 

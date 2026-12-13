@@ -1,3 +1,4 @@
+import { writeLocation } from "./location";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -77,30 +78,35 @@ export function Target({
   onProvider: (p: Provider) => void;
   onStart: (l: Lesson) => void;
 }) {
+  const [link]=useState(()=>new URLSearchParams(location.search));
+  const requested=link.get("repo");
+  const startRepo=requested===CUSTOM||catalog.repositories.some(r=>r.id===requested)
+    ? requested! : initialRepository(initial,catalog);
+  const startTrack=link.get("track");
+  const startRevision=link.get("revision");
   const fresh = !initial.checkoutPath;
-  const [repoId, setRepoId] = useState(() =>
-      initialRepository(initial, catalog),
-    ),
+  const [repoId, setRepoId] = useState(startRepo),
     [trackId, setTrackId] = useState(() => {
-      const id = initialRepository(initial, catalog);
-      return catalog.repositories.find((r) => r.id === id)?.tracks[0]?.id ?? "";
+      const repo = catalog.repositories.find(r=>r.id===startRepo);
+      if(startTrack==="all")return "";
+      return repo?.tracks.find(t=>t.id===startTrack)?.id ?? repo?.tracks[0]?.id ?? "";
     }),
     // A pull request lesson covers the whole diff unless the learner picks a
     // track; the backend narrows PR evidence to the track's paths.
-    [trackChosen, setTrackChosen] = useState(false),
+    [trackChosen, setTrackChosen] = useState(startRevision === "pr" && !!trackId && startTrack === trackId),
     [checkout, setCheckout] = useState(initial.checkoutPath ?? ""),
     [pr, setPR] = useState(String(initial.pr ?? "")),
     [base, setBase] = useState(initial.baseRef ?? ""),
     [head, setHead] = useState(initial.headRef ?? ""),
     [refs, setRefs] = useState(!!initial.headRef),
     [rev, setRev] = useState<Revision>(
-      fresh
+      startRevision==="pr" || startRevision==="head" || startRevision==="ref" ? startRevision : fresh
         ? "head"
         : initial.headRef && !initial.pr && !initial.baseRef
           ? "ref"
           : "pr",
     ),
-    [mode, setMode] = useState<Mode>("Explain"),
+    [mode, setMode] = useState<Mode>(modes.find(m=>m.name===link.get("mode"))?.name??"Explain"),
     [audience, setAudience] = useState("Developer"),
     [busy, setBusy] = useState(false),
     [greeted, setGreeted] = useState(false),
@@ -122,6 +128,10 @@ export function Target({
         : rev === "ref"
           ? head || "HEAD"
           : "HEAD";
+  useEffect(()=>{
+    if(new URLSearchParams(location.search).has("setup"))
+      writeLocation({repo:repoId,track:track?.id??"all",mode,revision:rev});
+  },[repoId,track?.id,mode,rev]);
   function chooseRepository(id: string) {
     setRepoId(id);
     const next = catalog.repositories.find((r) => r.id === id);
