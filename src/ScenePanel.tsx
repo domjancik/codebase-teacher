@@ -1,3 +1,4 @@
+import { FloatingNote } from "./FloatingNote";
 import { TeachingMap } from "./TeachingMap";
 import { Flow } from "./Flow";
 import { Source } from "./BoardSource";
@@ -89,11 +90,9 @@ export function ScenePanel({
     return () => clearTimeout(timer);
   }, [playing, index, p.path, count, focus, caption]);
   const container = useRef<HTMLDivElement>(null);
-  const detail = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const root = container.current,
-      note = detail.current;
-    if (!root || !note) return;
+    const root = container.current;
+    if (!root) return;
     const align = () => {
       const anchor = root.querySelector<HTMLElement>(
         '[aria-pressed="true"],[data-teacher-pointer]',
@@ -106,40 +105,17 @@ export function ScenePanel({
         if (a.left < b.left || a.right > b.right)
           sequence.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
       }
-      const item = anchor.getBoundingClientRect(),
-        area = root.getBoundingClientRect();
-      const side = note.offsetLeft > 10;
+      const item = anchor.getBoundingClientRect();
       const scroll = anchor.closest(".teachingMap,.flowFrame");
       if (scroll && scroll.scrollHeight > scroll.clientHeight) {
         const r = scroll.getBoundingClientRect();
         if (item.top < r.top || item.bottom > r.bottom)
           scroll.scrollTop += item.top - r.top - (r.height - item.height) / 2;
       }
-      const y = side
-        ? Math.max(
-            0,
-            Math.min(
-              area.height - note.offsetHeight,
-              item.top - area.top + (item.height - note.offsetHeight) / 2,
-            ),
-          )
-        : 0;
-      note.style.setProperty("--offset", y + "px");
-      const x = side
-        ? 0
-        : Math.max(
-            0,
-            Math.min(
-              area.width - note.offsetWidth,
-              item.left - area.left + (item.width - note.offsetWidth) / 2,
-            ),
-          );
-      note.style.setProperty("--shift", x + "px");
     };
     align();
     const ro = new ResizeObserver(align);
     ro.observe(root);
-    ro.observe(note);
     return () => ro.disconnect();
   }, [index, p.path, zoom, caption]);
   const original = scene.steps.findIndex((s) => s.id === current.id);
@@ -256,7 +232,7 @@ export function ScenePanel({
             zoom={zoom}
           />
         )}
-        <div className="nearNote" ref={detail}>
+        <div className="stepControls">
           <div className="noteHeader">
             <small>
               Step {index + 1} of {count}
@@ -265,16 +241,15 @@ export function ScenePanel({
               <button onClick={() => pick(index)}>Listen from here</button>
             )}
           </div>
-          <div className="noteBody">
-            {teacher}
-            {caption ? (
-              <div className="captions" aria-live="polite">
-                {caption}
-              </div>
-            ) : (
-              layout !== "comparison" && <StepText text={label} />
-            )}
-          </div>
+          {teacher ? (
+            <FloatingNote>
+              {teacher}
+              {caption ? <div className="captions" aria-live="polite">{caption}</div>
+                : layout !== "comparison" && <StepText text={label} />}
+            </FloatingNote>
+          ) : caption ? (
+            <div className="nearNote captions" aria-live="polite">{caption}</div>
+          ) : layout !== "comparison" && <StepText text={label} />}
           {scene.type === "graph" && (
             <div className="nodeActions">
               {onAsk && (

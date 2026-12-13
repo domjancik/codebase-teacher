@@ -327,6 +327,44 @@ try {
   const dot = await marker.boundingBox();
   const stop = await p.locator(".flowStop[data-teacher-pointer]").boundingBox();
   assert.ok(Math.abs(dot.x + dot.width / 2 - stop.x) < 1);
+  const overlay = p.locator(".board > .floatingNote");
+  await overlay.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+  const verifyClearBoard = async () => {
+    assert.ok(await overlay.evaluate(el=>{
+      const note = el.getBoundingClientRect();
+      return [...document.querySelectorAll(".flowFrame,.teachingMap,.source")].every(node=>{
+        const b = node.getBoundingClientRect();
+        return note.bottom<=b.top || note.top>=b.bottom || note.left>=b.right || note.right<=b.left;
+      });
+    }), "Teacher must leave all visible materials unobstructed");
+  };
+  await verifyClearBoard();
+  const bubble = await overlay.boundingBox();
+  const center = { x:bubble.x+bubble.width/2, y:bubble.y+bubble.height/2 };
+  await p.mouse.move(center.x,center.y);
+  await p.waitForFunction(()=>Number(getComputedStyle(document.querySelector(".floatingNote")).opacity)<0.2);
+  assert.ok(await p.evaluate(({x,y})=>!document.elementFromPoint(x,y)?.closest(".floatingNote"),center));
+  await p.mouse.move(5,5);
+  await p.waitForFunction(()=>getComputedStyle(document.querySelector(".floatingNote")).opacity==="1");
+  const boardWidth = async () => (await p.locator(".board").boundingBox()).width;
+  const splitWidth = await boardWidth();
+  await p.getByRole("button",{name:"Float chat"}).click();
+  const fullWidth = await boardWidth();
+  assert.ok(fullWidth>splitWidth);
+  await p.waitForTimeout(450);
+  await verifyClearBoard();
+  const rail = await p.locator(".rail").boundingBox();
+  assert.ok((await overlay.boundingBox()).x >= rail.x+rail.width);
+  await p.mouse.move(rail.x+rail.width/2,rail.y+rail.height/2);
+  await p.waitForFunction(()=>Number(getComputedStyle(document.querySelector(".rail")).opacity)<0.25);
+  await p.getByRole("button",{name:"Hide chat"}).click();
+  assert.equal(await boardWidth(),fullWidth);
+  await p.getByRole("button",{name:"Show chat"}).click();
+  await msg.focus();
+  await p.locator(".conversation").hover();
+  assert.equal(await p.locator(".rail").evaluate(el=>getComputedStyle(el).opacity),"1");
+  await p.getByRole("button",{name:"Dock chat"}).click();
+  assert.equal(await boardWidth(),splitWidth);
   await p.emulateMedia({reducedMotion:"reduce"});
   assert.equal(await marker.evaluate(el => getComputedStyle(el).transitionDuration), "0s");
   await p.emulateMedia({reducedMotion:"no-preference"});
@@ -379,6 +417,7 @@ try {
   const add=p.getByLabel("Add material");
   for (const id of ["source:src","source:test","scene:pipeline"]) await add.selectOption(id);
   await p.locator(".material .mapNode").last().waitFor();
+  await verifyClearBoard();
   assert.equal(await p.locator(".material .source").count(),2);
   assert.equal(await p.locator(".primaryMaterial .flowStop").count(),2);
   const params=new URL(p.url()).searchParams;

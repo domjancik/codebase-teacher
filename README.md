@@ -120,6 +120,8 @@ For eligible Git-only replies, the default Codex CLI streams complete, source-ch
 
 GPT-Live receives microphone audio over WebRTC. Repository facts, assessments and board updates come from the selected teaching backend. After source validation, the browser streams the first spoken sentence and preloads the next during playback. The conversation highlights the sentence playing and shows it in captions. Interrupting clears the highlight and cancels queued audio. The app caches completed sentence clips for replay. Microphone audio is not recorded locally.
 
+On desktop, the teacher uses nearby empty space. On crowded boards the bubble collapses to the avatar, which can move to the logo slot. The transcript stays in chat. Hover over the bubble to see and click the diagram underneath. **Float chat** gives the board the full window width. The conversation fades on hover and stays readable while you type. Click the conversation to keep it visible, use **Hide chat** to reach the board beneath it, or choose **Dock chat** to return to the split view. The browser remembers your layout.
+
 **Teacher pointer** is on by default. During a sourced sentence, the board highlights its diagram node, timeline or comparison step, or cited excerpt. A quoted identifier that matches one source line highlights that line. Pin a scene to keep it in view, or turn off the pointer in the board toolbar. The browser remembers your choice.
 
 The transport and playback choices follow the [GPT-Live delegation guide](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client) and [server control guide](https://developers.openai.com/api/docs/guides/voice-server-controls).

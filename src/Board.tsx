@@ -1,3 +1,4 @@
+import { FloatingNote } from "./FloatingNote";
 import { lessonFields } from "./location";
 import { ScenePanel, type Ask, type Walk, type Seek } from "./ScenePanel";
 import {
@@ -473,16 +474,16 @@ export function Board({
                   }
                 />
               )}
-              {ref && ref.id === spotlight && (
-                <div className="noteBody nearNote">
+              {ref && ref.id === spotlight && (teacher ? (
+                <FloatingNote>
                   {teacher}
                   {caption && (
                     <div className="captions" aria-live="polite">
                       {caption}
                     </div>
                   )}
-                </div>
-              )}
+                </FloatingNote>
+              ) : caption && <div className="captions">{caption}</div>)}
             </section>
           );
         })}

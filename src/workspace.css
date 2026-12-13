@@ -88,8 +88,6 @@
 }
 .nearNote {
   position: relative;
-  transform: translate(var(--shift, 0), var(--offset, 0));
-  transition: transform 380ms cubic-bezier(0.35, 0, 0.2, 1);
   display: grid;
   gap: 10px;
   max-width: 460px;
@@ -227,18 +225,6 @@
 }
 .studio .evidence {
   margin-top: 12px;
-}
-@container (min-width:580px) {
-  .nodeStage:not(:has(.comparison, .schema, .boundaries)) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    gap: 26px;
-  }
-  .nodeStage:has(.comparison) .nearNote:not(:has(.captions)) {
-    box-shadow: none;
-    border: none;
-    background: none;
-    padding: 0;
-  }
 }
 @container (max-width:650px) {
   .materialGrid {
@@ -469,4 +455,62 @@
 .source [data-selected-line] {
   background: #62490d;
   box-shadow: inset 4px 0 #ffce60;
+}
+
+.stepControls { display:grid; gap:8px; }
+.stepControls > .stepText { overflow-wrap:anywhere; }
+.board > .floatingNote {
+  position:absolute;
+  z-index:4;
+  inset:0 auto auto 0;
+  width:fit-content;
+  max-width:min(390px, 70%);
+  max-height: min(360px, 55%);
+  overflow:hidden;
+  display:flex;
+  align-items:center;
+  pointer-events:none;
+  padding:12px 18px 12px 10px;
+  background:var(--paper);
+  box-shadow:0 10px 32px #1f352922;
+  /* Moving between free spaces could cross a diagram. */
+  transition:opacity 220ms ease;
+}
+.floatingNote[data-peek] { opacity:.09; }
+.floatingNote .lessonTeacher button {
+  position:absolute;
+  right:1px;
+  top:1px;
+  width:24px;
+  height:24px;
+  pointer-events:auto;
+}
+.floatingNote:has(button:is(:hover,:focus-visible)) { opacity:1; }
+.floatingFigure { width:80px; height:88px; }
+.floatingNote .stepText, .floatingNote .captions {
+  font-size:var(--fs-read);
+  padding-right:6px;
+}
+.board > .floatingNote[data-compact] {
+  width:54px;
+  height:58px;
+  padding:0;
+  border-radius:14px;
+}
+.floatingNote[data-compact] > :not(.lessonTeacher),
+.floatingNote[data-compact] .status { display:none; }
+.floatingNote[data-compact] .floatingFigure { width:52px; height:56px; }
+.board > .floatingNote[data-parked] {
+  position:fixed;
+  top:3px;
+  left:12px;
+  width:46px;
+  height:46px;
+  border:none;
+  box-shadow:none;
+  border-radius:0;
+}
+.floatingNote[data-parked] .floatingFigure { width:46px; height:46px; }
+@media (prefers-reduced-motion:reduce) {
+  .board > .floatingNote { transition:none; }
 }

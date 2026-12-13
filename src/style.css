@@ -1608,3 +1608,48 @@ button.saveConcept {
 }
 .tangents button svg { flex-shrink: 0; }
 .tangents button:is(:hover, :focus-visible) { background: var(--tint); }
+
+.floatingChat {
+  position:relative;
+  grid-template-columns:minmax(0,1fr);
+}
+.floatingChat .rail {
+  position:absolute;
+  z-index:5;
+  inset:12px auto 12px 12px;
+  width:max(310px,var(--rail));
+  border:1px solid var(--line);
+  border-radius:16px;
+  box-shadow:0 12px 40px #18322424;
+  transition:opacity 240ms ease;
+}
+.floatingChat .divider {
+  position:absolute;
+  z-index:6;
+  left:calc(max(310px,var(--rail)) + 9px);
+  width:6px;
+  top:40%;
+  height:20%;
+  border-radius:4px;
+}
+.chatHidden :is(.rail,.divider) { display:none; }
+@media (hover:hover) {
+  .floatingChat .rail:hover:not(:focus-within):not(:has(:is(.composeArea,button,a,summary,select,input):hover)) {
+    opacity:.18;
+  }
+  .presenter:not(.min) { transition:opacity 220ms ease; }
+  .presenter:not(.min):hover:not(:has(button:hover)):not(:focus-within) { opacity:.12; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .floatingChat .rail, .presenter:not(.min) { transition:none; }
+}
+.floatingChat .rail[data-pointed-behind]:not(:focus-within):not(:hover) {
+  opacity:.18;
+}
+@media (min-width:801px) and (max-width:1200px) {
+  .top nav button:not([aria-pressed]) span, .lesson code, .modeTag { display:none; }
+  .top nav button { white-space:nowrap; }
+}
+@media (min-width:801px) and (max-width:960px) {
+  .brand b, .lesson span { display:none; }
+}

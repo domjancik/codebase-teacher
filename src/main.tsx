@@ -93,6 +93,12 @@ function useNarrow() {
 }
 function App() {
   const narrow = useNarrow();
+  const [floatChat, setFloatChat] = useState(() => {
+    try { return localStorage.getItem("teacher.floatChat") === "on"; }
+    catch { return false; }
+  });
+  const [hideChat, setHideChat] = useState(false);
+  const floating = !narrow && floatChat;
   const [ready, setReady] = useState(false);
   const [lessonVersion, setLessonVersion] = useState(0);
   const [l, setLesson] = useState<Lesson | null>(null),
@@ -718,6 +724,18 @@ function App() {
           </>
         )}
         <nav>
+          {active && !narrow && <>
+            <button aria-label={floating ? "Dock chat" : "Float chat"}
+              title={floating ? "Dock chat" : "Float chat over board"}
+              aria-pressed={floating} onClick={()=>{
+                setHideChat(false);
+                setFloatChat(!floating);
+                try { localStorage.setItem("teacher.floatChat", floating ? "off" : "on"); } catch {}
+              }}>
+              <MessageSquare size={15}/><span>{floating ? "Dock chat" : "Float chat"}</span>
+            </button>
+            {floating && <button onClick={()=>setHideChat(!hideChat)}>{hideChat ? "Show chat" : "Hide chat"}</button>}
+          </>}
           {active && <button aria-label="Saved concepts" title="Select a term in a teacher reply to save it for later"
             onClick={() => act(() => openPanel("concepts"))}>
             <Bookmark size={15} fill={l.concepts?.length ? "currentColor" : "none"} />
@@ -801,8 +819,12 @@ function App() {
               Board
             </button>
           </div>
-          <main className={"split mobile-" + tab}>
-            <aside className="rail">
+          <main className={"split mobile-" + tab + (floating ? " floatingChat" : "") + (floating && hideChat ? " chatHidden" : "")}>
+            <aside className="rail" tabIndex={floating ? -1 : undefined}
+              onClick={e => {
+                if (floating && !(e.target as HTMLElement).closest("button,a,textarea,input,select,summary") && !window.getSelection()?.toString())
+                  e.currentTarget.focus({preventScroll:true});
+              }}>
               {progressView}
               <div className="conversation" aria-live="polite">
                 {tangentLinks()}
@@ -1088,7 +1110,8 @@ function App() {
                 </details>
                 <Board key={lessonVersion} l={l} openScene={openScene} seek={voiceStatus?seekSentence:undefined} onInterrupt={()=>voice.current?.stopSpeech()} spokenCue={spokenCue} caption={captioned && docked ? spokenCue?.text || caption || progress || undefined : undefined}
                   teacher={docked && !narrow && <div className="lessonTeacher presence" data-state={teacherState}>
-                    <button onClick={()=>setMinimised(true)} title="Minimise the teacher"><Teacher state={teacherState} level={level}/></button>
+                    <div className="floatingFigure"><Teacher state={teacherState} level={level}/></div>
+                    <button onClick={()=>setMinimised(true)} title="Minimise the teacher" aria-label="Minimise the teacher"><Minimize2 size={14}/></button>
                     {statusChip}
                   </div>}
                   onWalk={(visibleScene,scenario)=>{
