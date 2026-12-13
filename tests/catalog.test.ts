@@ -65,6 +65,25 @@ test("Sample catalog and scoped lessons use the checkout identity and pinned tre
       repositories[0].tracks.map((t) => t.id),
       ["billing"],
     );
+    const { pullSuggestions } = await import("../server/pull-requests");
+    const row = {
+      number: 17, title: "Drop files", author: {login:"alice"}, isDraft:false,
+      changedFiles:2, updatedAt:"2026-02-03", mergedAt:"2026-02-01",
+      baseRefOid:base, headRefOid:f.git("rev-parse","HEAD"),
+    };
+    const missing = "a".repeat(40);
+    const suggestions = await pullSuggestions(f.dir,"merged",async (repo,state)=>{
+      assert.equal(repo,"sample-org/demo-mono");
+      assert.equal(state,"merged");
+      return JSON.stringify([row,{...row,number:18,headRefOid:missing,mergedAt:"2026-02-02"}]);
+    });
+    assert.deepEqual(suggestions.map(p=>[p.number,p.missing]),[[18,[missing]],[17,[]]]);
+    const pr = await newLesson({...f.input,baseRef:base,pr:suggestions[1].url},"Explain","codex","Developer");
+    const {lessonProgress} = await import("../shared/progress");
+    assert.equal(pr.target.track?.title,"PR #17");
+    assert.deepEqual(pr.target.track?.paths,[]);
+    assert.equal(lessonProgress(pr)?.next,"Scope of the change");
+    assert.ok(pr.evidence.some(e=>e.path==="src/worker.ts"));
     const lesson = await newLesson(
       { ...f.input, baseRef: base },
       "Teach-back",

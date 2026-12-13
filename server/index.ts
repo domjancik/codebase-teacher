@@ -1,3 +1,4 @@
+import { pullSuggestions } from "./pull-requests";
 import {configExamples,configTarget} from "./config-examples";
 import {configScene} from "../shared/config-examples";
 import { memory, memoryScope } from "./memory";
@@ -69,6 +70,16 @@ app.use((req, res, next) => {
     return;
   }
   next();
+});
+app.post("/api/pull-requests", async (req,res) => {
+  const {checkoutPath,state} = z.object({
+    checkoutPath:z.string().trim().min(1), state:z.enum(["open","merged"]),
+  }).strict().parse(req.body);
+  try {
+    res.json(await pullSuggestions(checkoutPath,state));
+  } catch {
+    res.status(503).json({error:"Couldn’t list PRs. Check the checkout and GitHub CLI sign-in, or enter a PR manually."});
+  }
 });
 app.get("/api/catalog", async (_req, res) => res.json(await catalog()));
 app.get("/api/config", (_req, res) =>
@@ -305,7 +316,7 @@ router.post("/latest", async (_req, res) => {
     l.target.mode,
     l.provider,
     l.target.audience,
-    l.target.track,
+    l.target.track?.trackId === "pull-request" ? undefined : l.target.track,
   );
   startTurn(n.id, "", n.target.mode === "Explain" ? "explain" : "prepare");
   res.json(publicState(load(n.id)));

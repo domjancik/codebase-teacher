@@ -34,10 +34,10 @@ export const outlines: Record<string, string[]> = {
 
 export function lessonProgress(l: Lesson) {
   const track = l.target.track;
-  if (l.target.mode !== "Explain" || !track) return;
-  const topics = l.target.mergeBase
+  if (l.target.mode !== "Explain" || (!track && !l.target.pr)) return;
+  const topics = l.target.mergeBase || l.target.pr
     ? ["Scope of the change", "Changed behavior", "Tests and remaining risks"]
-    : outlines[track.trackId];
+    : track && outlines[track.trackId];
   if (!topics) return;
   const checking = l.checks !== false;
   const covered = new Set<string>();

@@ -95,6 +95,7 @@ export async function pin(
   let base = input.baseRef,
     head = input.headRef,
     pr: string | null = null,
+    prTitle: string | undefined,
     repo = origin ?? path.basename(cwd),
     url = origin ? "https://" + origin : null;
   if (input.pr) {
@@ -149,6 +150,7 @@ export async function pin(
         (!match && !remotes.some((r) => r.id && r.id === headId))
       )
         throw Error("PR repository does not match the checkout or its fork.");
+      if (typeof meta.title === "string") prTitle = meta.title;
       base = base || meta.base.sha;
       head = head || meta.head.sha;
     }
@@ -171,6 +173,7 @@ export async function pin(
   }
   return {
     input,
+    ...(prTitle && {prTitle}),
     repo,
     checkout: cwd,
     url,

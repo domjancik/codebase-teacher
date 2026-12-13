@@ -1,3 +1,4 @@
+import { PullRequests } from "./PullRequests";
 import { writeLocation } from "./location";
 import { useEffect, useState } from "react";
 import {
@@ -15,6 +16,7 @@ import type {
   Lesson,
   Mode,
   Provider,
+  PullSuggestion,
   TargetInput,
 } from "../shared/types";
 import { type Catalog, CUSTOM, defaultRepository, systems } from "./catalog";
@@ -84,6 +86,7 @@ export function Target({
     ? requested! : initialRepository(initial,catalog);
   const startTrack=link.get("track");
   const startRevision=link.get("revision");
+  const linkedPR = startRevision === "pr" && startRepo !== CUSTOM && /^[1-9]\d*$/.test(link.get("pr") ?? "") ? link.get("pr") : null;
   const fresh = !initial.checkoutPath;
   const [repoId, setRepoId] = useState(startRepo),
     [trackId, setTrackId] = useState(() => {
@@ -91,14 +94,12 @@ export function Target({
       if(startTrack==="all")return "";
       return repo?.tracks.find(t=>t.id===startTrack)?.id ?? repo?.tracks[0]?.id ?? "";
     }),
-    // A pull request lesson covers the whole diff unless the learner picks a
-    // track; the backend narrows PR evidence to the track's paths.
-    [trackChosen, setTrackChosen] = useState(startRevision === "pr" && !!trackId && startTrack === trackId),
+    [selectedPR, pickPR] = useState<PullSuggestion>(),
     [checkout, setCheckout] = useState(initial.checkoutPath ?? ""),
-    [pr, setPR] = useState(String(initial.pr ?? "")),
+    [pr, setPR] = useState(String(linkedPR ?? initial.pr ?? "")),
     [base, setBase] = useState(initial.baseRef ?? ""),
     [head, setHead] = useState(initial.headRef ?? ""),
-    [refs, setRefs] = useState(!!initial.headRef),
+    [refs, setRefs] = useState(!linkedPR && !!(initial.baseRef || initial.pr && initial.headRef)),
     [rev, setRev] = useState<Revision>(
       startRevision==="pr" || startRevision==="head" || startRevision==="ref" ? startRevision : fresh
         ? "head"
@@ -117,7 +118,7 @@ export function Target({
   }, []);
   const repo: CatalogRepository | null =
       catalog.repositories.find((r) => r.id === repoId) ?? null,
-    effectiveTrackId = rev === "pr" && !trackChosen ? "" : trackId,
+    effectiveTrackId = rev === "pr" ? "" : trackId,
     track = repo?.tracks.find((t) => t.id === effectiveTrackId) ?? null,
     host: TeacherState = busy ? "searching" : greeted ? "ready" : "greeting",
     revision =
@@ -130,18 +131,20 @@ export function Target({
           : "HEAD";
   useEffect(()=>{
     if(new URLSearchParams(location.search).has("setup"))
-      writeLocation({repo:repoId,track:track?.id??"all",mode,revision:rev});
-  },[repoId,track?.id,mode,rev]);
+      writeLocation({repo:repoId,track:rev==="pr" ? "pull-request" : track?.id??"all",mode,revision:rev,
+        pr:rev==="pr" && repo && /^[1-9]\d*$/.test(pr) ? pr : undefined});
+  },[repoId,track?.id,mode,rev,pr]);
   function chooseRepository(id: string) {
     setRepoId(id);
     const next = catalog.repositories.find((r) => r.id === id);
     setTrackId(next?.tracks[0]?.id ?? "");
-    setTrackChosen(false);
+    setRefs(false);
+    setPR("");
+    pickPR(undefined);
     setError("");
   }
   function chooseTrack(id: string) {
     setTrackId(id);
-    setTrackChosen(true);
   }
   return (
     <div className="setup">
@@ -152,20 +155,20 @@ export function Target({
         <p className="hostSays">What do you want to understand today?</p>
         <p className="hostPlan">
           <b>
-            {track
+            {rev === "pr" ? selectedPR?.title ?? "Understand a pull request" : track
               ? track.title
               : repo
                 ? "The whole " + repo.name + " repository"
                 : "Your own checkout"}
             .
           </b>{" "}
-          {said[mode](track?.source === "pinned-guides")}
+          {rev === "pr" && mode === "Explain" ? "We’ll trace what changed for the caller, then check the tests and remaining risks." : said[mode](track?.source === "pinned-guides")}
         </p>
         <dl className="plan">
           <dt>System</dt>
           <dd>{repo ? repo.name : "Custom checkout"}</dd>
           <dt>Track</dt>
-          <dd>{track ? track.title : "Whole repository"}</dd>
+          <dd>{rev === "pr" ? "Pull request walkthrough" : track ? track.title : "Whole repository"}</dd>
           <dt>Revision</dt>
           <dd>{revision}</dd>
           <dt>Mode</dt>
@@ -184,7 +187,7 @@ export function Target({
               await request("lessons", {
                 target: {
                   checkoutPath: repo ? repo.checkoutPath : checkout,
-                  pr: rev === "pr" && pr ? pr : null,
+                  pr: rev === "pr" && pr.trim() ? selectedPR?.url ?? pr.trim() : null,
                   baseRef: rev === "pr" && refs && base ? base : null,
                   headRef:
                     rev === "head"
@@ -256,7 +259,7 @@ export function Target({
                   <input
                     value={checkout}
                     required
-                    onChange={(e) => setCheckout(e.target.value)}
+                    onChange={(e) => {if(selectedPR){pickPR(undefined);setPR("")} setCheckout(e.target.value)}}
                     placeholder="/path/to/your/repository"
                     spellCheck={false}
                   />
@@ -294,7 +297,7 @@ export function Target({
                       placeholder="PR URL or number"
                       required={!refs}
                       value={pr}
-                      onChange={(e) => setPR(e.target.value)}
+                      onChange={(e) => {pickPR(undefined); setPR(e.target.value)}}
                     />
                   </label>
                   <button
@@ -347,17 +350,20 @@ export function Target({
               )}
             </section>
           </div>
-          {repo && repo.tracks.length > 0 && (
+          {rev === "pr" && <>
+            <p className="pullPlan"><strong>Pull request walkthrough</strong> · Scope of the change → Changed behavior → Tests and remaining risks</p>
+            {selectedPR && <p className="pullPlan" role="status">
+              <strong>#{selectedPR.number} · {selectedPR.title}</strong>
+              {!!selectedPR.missing.length && !refs && <span> · Fetch missing commits locally or supply explicit refs. Missing {selectedPR.missing.map(id=>id.slice(0,10)).join(", ")}.</span>}
+            </p>}
+            {!refs && <PullRequests key={repoId} checkout={repo?.checkoutPath ?? checkout.trim()} value={pr}
+              select={item=>{pickPR(item);setPR(String(item.number));setError("")}}/>}
+          </>}
+          {rev !== "pr" && repo && repo.tracks.length > 0 && (
             <section className="step">
               <h2>
                 Track <span>what the lesson focuses on</span>
               </h2>
-              {rev === "pr" && (
-                <p className="hint">
-                  A pull request lesson covers the whole diff. Pick a track to
-                  narrow it to that track’s paths.
-                </p>
-              )}
               <div className="groups" role="group" aria-label="Learning track">
                 {grouped(repo).map(([name, tracks], i) => (
                   <div className={"group" + (i ? "" : " first")} key={name}>

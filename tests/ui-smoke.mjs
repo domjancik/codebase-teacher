@@ -634,9 +634,33 @@ try {
   await emit();
   await p.getByText("Simulated failure").waitFor();
   assert.equal(await p.locator(".message").count(), 0);
+  await p.route("**/api/pull-requests", r => {
+    const merged = r.request().postDataJSON().state === "merged";
+    const number = merged ? 23 : 45;
+    return r.fulfill({json:[{number,title:merged?"Merged change":"Open change",
+      date:"2026-03-01",files:2,missing:merged?[]:["deadbeef"],
+      url:"https://github.com/test/demo-mono/pull/"+number}]});
+  });
+  let prSubmission;
+  await p.route("**/api/lessons",r=>{
+    prSubmission=r.request().postDataJSON();
+    return r.fulfill({status:400,json:{error:"Captured selection"}});
+  });
+  await p.goto("http://127.0.0.1:49095/?setup=1&repo=demo-mono&revision=pr&track=deployment-model");
+  await p.getByText(/Needs fetch/).waitFor();
+  await p.getByRole("button",{name:"Recently merged"}).click();
+  await p.getByRole("button",{name:/Merged change/}).click();
+  assert.equal(new URL(p.url()).searchParams.get("pr"),"23");
+  await p.getByRole("button",{name:"Start lesson"}).click();
+  await p.getByText("Captured selection").waitFor();
+  assert.equal(prSubmission.target.pr,"https://github.com/test/demo-mono/pull/23");
+  assert.equal(prSubmission.track,undefined);
+  await p.reload();
+  await p.getByPlaceholder("PR URL or number").waitFor();
+  assert.equal(await p.getByPlaceholder("PR URL or number").inputValue(),"23");
   assert.deepEqual(errors, []);
   console.log(
-    "Chrome verified material and scenario restoration, cue alignment, recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
+    "Chrome verified PR selection, material and scenario restoration, cue alignment, recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",
   );
 } finally {
   await b.close();

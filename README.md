@@ -20,7 +20,7 @@ Open **http://127.0.0.1:4317**. Development mode watches the client bundle and t
 
 
 
-3. For a GitHub PR, choose **Pull request** and enter its HTTPS URL or positive number. A number uses the checkout’s upstream remote when present, then origin. Authenticated `gh` resolves base and head commits. A fork checkout must match the PR’s base or verified head repository.
+3. For a GitHub PR, choose **Pull request** and browse **Open** or **Recently merged**, or enter an HTTPS URL or positive number. **Needs fetch** means a base or head commit is missing locally. The picker leaves your checkout unchanged. Each PR has its own Explain checklist covering scope, changed behavior, tests and remaining risks. The walkthrough uses the whole PR diff across workspace boundaries. A number uses the checkout’s upstream remote when present, then origin. Authenticated `gh` resolves base and head commits. A fork checkout must match the PR’s base or verified head repository.
 4. To compare two local refs offline, choose **Pull request**, expand **Explicit Git refs**, and supply both refs. A self-hosted GitLab merge request or Bitbucket pull request URL can accompany those refs when it matches a checkout remote. To study one commit, choose **Current HEAD** for the checked-out commit or **Other ref** for a branch, tag, or SHA.
 5. Select **Explain**, **Teach-back**, or **Align a feature**. Choose **Audience** and **Runner** at the bottom of the picker, then select **Start lesson**. During a lesson, open **Lesson settings** with the sliders beside Send to change the runner, lesson pace or quick checks.
 

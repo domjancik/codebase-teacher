@@ -72,10 +72,10 @@ export function question(l: Lesson) {
     );
   }
   if (pr) {
-    const scope = track ? " in " + track.title : "";
+    const scope = track && track.trackId !== "pull-request" ? " in " + track.title : "";
     return (
       "Describe PR #" +
-      pr.split("/").pop() +
+      pr.split("/").filter(Boolean).at(-1) +
       scope +
       " in your own words. What changes for the caller?"
     );
@@ -129,6 +129,15 @@ export async function newLesson(
   const started = Date.now(),
     target = await pin(input, mode, audience);
   if (selection) await applyTrack(target, selection);
+  else if (target.pr) {
+    target.track = {
+      repositoryId: target.repo.split("/").at(-1)!,
+      trackId: "pull-request",
+      title: "PR #" + target.pr.split("/").filter(Boolean).at(-1),
+      description: "Understand the scope, behavior changes, tests and risks of this pull request.",
+      paths: [],
+    };
+  }
   const sources = await evidence(target, "", undefined, reviewRanges(target));
   const primaryGuide =
     target.track?.source === "pinned-guides"
@@ -743,7 +752,7 @@ export function startTurn(
       const nextTopic = progress && /^(?:please )?next topic[.!?]*$/i.test(text.trim())
         ? progress.topics.find(t => !progress.complete.has(t) && !progress.inProgress.includes(t)) ?? progress.next
         : progress?.next;
-      const gitQuery = (advance && nextTopic) || text || lastLearnerText || l.target.track?.description || "";
+      const gitQuery = (advance && nextTopic) || text || lastLearnerText || (!l.target.pr && l.target.track?.description) || "";
       const utterance = text;
       const steering = !!utterance && action === "answer";
       const declineDiagram =
@@ -913,6 +922,7 @@ export function startTurn(
         revision: l.target.head,
         ...(l.target.pr && {
           pullRequest: l.target.pr,
+          objective: "Teach this pull request as one change. Start with the problem and scope visible in the diff. Trace an example before and after the change, then connect tests to behavior and flag remaining uncertainty. Distinguish documented intent from inference. Use the changed lines as evidence. Answer follow-ups directly.",
           mergeBase: l.target.mergeBase,
         }),
         ...(diagram && {

@@ -1,6 +1,16 @@
 export type Mode = "Explain" | "Teach-back" | "Align a feature";
 export type Provider = "codex" | "claude";
 export type Freshness = "current" | "historical" | "stale" | "unverified";
+export type PullSuggestion = {
+  number: number;
+  url: string;
+  title: string;
+  author?: string;
+  draft: boolean;
+  files: number;
+  date: string;
+  missing: string[];
+};
 export type TargetInput = {
   checkoutPath: string | null;
   pr: string | number | null;
@@ -23,6 +33,7 @@ export type CatalogRepository = {
   tracks: LearningTrack[];
 };
 export type LessonTarget = {
+  prTitle?: string;
   track?: TrackSelection & Omit<LearningTrack, "id">;
   input: TargetInput;
   repo: string;

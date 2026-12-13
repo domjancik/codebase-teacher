@@ -1079,13 +1079,13 @@ function App() {
               <div className="boardScroll">
                 {l.investigation?<InvestigationBoard initialReport={tangent.current} key={lessonVersion} lesson={l} resume={()=>switchView("resume")}/>:<>
                 <details className="subject" open={!l.board.length}>
-                  <summary>{track?.title??repoName} · {l.context}</summary>
+                  <summary>{track?.title??repoName}{l.target.prTitle && " · "+l.target.prTitle} · {l.context}</summary>
                   <h1>{track ? track.title : repoName}</h1>
                   {track && !l.board.length && <p>{track.description}</p>}
                   <div className="meta">
                     <span>
                       {repoName} ·{" "}
-                      <code>{l.target.pr || l.target.input.headRef}</code>
+                      {l.target.pr ? <a href={l.target.pr} target="_blank" rel="noreferrer">Open pull request ↗</a> : <code>{l.target.input.headRef}</code>}
                     </span>
                     <span>{l.context}</span>
                   </div>
