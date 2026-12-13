@@ -84,14 +84,19 @@ export function FloatingNote({
         right: box.right - 8,
         bottom: box.bottom - 8,
       };
-      const obstacles = Array.from(
-        board.querySelectorAll(
-          ".configExamples,.teachingMap,.flowFrame,.source,.boardNav,.subject,.materialBar,.scene h2,.kicker,.scenario,.playbar,.stepControls,.evidence,[data-teacher-pointer]",
-        ),
-        (node) => node.getBoundingClientRect(),
-      ).filter(
-        (r) => r.width && r.height && r.bottom > box.top && r.top < box.bottom,
-      );
+      const materials = ".configExamples,.teachingMap,.flowFrame,.source";
+      const controls = ".boardNav,.subject,.materialBar,.scene h2,.kicker,.scenario,.playbar,.stepControls,.evidence";
+      const obstacles: DOMRect[] = [], focused: DOMRect[] = [], protectedBoxes: DOMRect[] = [];
+      for (const node of board.querySelectorAll(materials + "," + controls + ",[data-teacher-pointer]")) {
+        const rect = node.getBoundingClientRect();
+        if (!rect.width || !rect.height || rect.bottom <= box.top || rect.top >= box.bottom) continue;
+        if (node.matches("[data-teacher-pointer]," + controls)) {
+          protectedBoxes.push(rect);
+        } else if (node.querySelector("[data-teacher-pointer]")) {
+          focused.push(rect);
+        }
+        obstacles.push(rect);
+      }
       if (row) lastTarget.current = row;
       const pointed = visiting && lastTarget.current;
       // Match the marker on tall rows, keeping the face slightly below it.
@@ -109,7 +114,8 @@ export function FloatingNote({
       el.removeAttribute("data-compact");
       el.removeAttribute("data-parked");
       el.removeAttribute("data-solo");
-      const fit = () => {
+      el.removeAttribute("data-narrow");
+      const fit = (avoid = obstacles) => {
         // Animated scale contributes to scrollHeight. Check the unscaled
         // layout boxes so a shrinking figure cannot force compact mode.
         if (!el.hasAttribute("data-compact") && Array.from(el.children).some(child =>
@@ -118,10 +124,29 @@ export function FloatingNote({
         )) return;
         // The caption can change width between sentences. Keep the robot
         // anchored and use the entire overlay for collision checks.
-        return placeNote(bounds, anchor, obstacles, el.offsetWidth, el.offsetHeight,
+        return placeNote(bounds, anchor, avoid, el.offsetWidth, el.offsetHeight,
           center(), pointed ? 5 : 10);
       };
       let pos = fit();
+      // Keep the caption readable over a secondary material before borrowing
+      // space inside the active diagram. Always clear controls and every highlight.
+      if (!pos && el.querySelector(".nearNote:not(:empty)")) {
+        const safe = [...protectedBoxes];
+        if (pointed) {
+          // Reserve the pointer dot and its halo even between spoken cues.
+          safe.push(new DOMRect(pointed.left - 14, pointed.top - 10,
+            pointed.width + 28, pointed.height + 20));
+        }
+        for (const avoid of [obstacles, [...safe, ...focused], safe]) {
+          if (avoid !== obstacles) pos = fit(avoid);
+          if (!pos) {
+            el.setAttribute("data-narrow", "");
+            pos = fit(avoid);
+          }
+          if (pos) break;
+          el.removeAttribute("data-narrow");
+        }
+      }
       if (!pos && !visiting) {
         el.setAttribute("data-solo", "");
         pos = fit();

@@ -572,3 +572,12 @@
   }
 }
 .floatingNote[data-solo] .nearNote { display: none; }
+
+.board > .floatingNote[data-narrow] {
+  max-width: min(340px, 84%);
+}
+.floatingNote[data-narrow] .nearNote {
+  min-width: 0;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}

@@ -370,6 +370,30 @@ try {
   assert.equal(await overlay.getAttribute("data-position"), "context");
   assert.equal(await overlay.locator(".nearNote .lessonTeacher").count(),0);
   assert.equal(await overlay.locator(".lessonTeacher + .nearNote").count(),1);
+  // A second dense material leaves no blank area. Keep the caption beside
+  // the highlighted flow, then clear the highlight even in a full-board flow.
+  await overlay.evaluate(async el => {
+    const board = el.closest(".board");
+    const flow = board.querySelector(".flowFrame");
+    const extra = document.createElement("div");
+    extra.className = "source";
+    extra.style.cssText = "position:absolute;inset:0;opacity:0";
+    board.append(extra);
+    const check = async node => {
+      board.dispatchEvent(new Event("scroll"));
+      await Promise.all(el.getAnimations().map(a=>a.finished));
+      const a = el.getBoundingClientRect(), b = node.getBoundingClientRect();
+      if (!el.querySelector(".nearNote").offsetWidth ||
+          (a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top))
+        throw Error("Crowded board hid the caption or covered focus");
+    };
+    await check(flow);
+    extra.innerHTML = '<div data-teacher-pointer="node" style="width:50px;height:40px"></div>';
+    await check(flow.querySelector("[data-teacher-pointer]"));
+    extra.remove();
+    board.dispatchEvent(new Event("scroll"));
+  });
+  await verifyClearBoard();
   const bubble = await overlay.boundingBox();
   const center = { x:bubble.x+bubble.width/2, y:bubble.y+bubble.height/2 };
   const reveal = async (selector, open) => {
@@ -473,6 +497,7 @@ try {
     const near = (a,b) => a.every((v,i) => Math.abs(v-b[i]) < 2);
     const blocker = document.createElement("div");
     blocker.className = "source";
+    blocker.dataset.teacherPointer = "excerpt";
     blocker.style.cssText = "position:absolute;inset:0;opacity:0";
     const home = pose();
     board.append(blocker);
