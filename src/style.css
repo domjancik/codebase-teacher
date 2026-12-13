@@ -1669,3 +1669,19 @@ button.saveConcept {
 @media (min-width:801px) and (max-width:960px) {
   .brand b, .lesson span { display:none; }
 }
+
+a.repoLink {
+  color: var(--green);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a.repoLink::after {
+  content: "↗" / "";
+  font-size: 0.8em;
+  margin-left: 0.1em;
+}
+a.repoLink:hover, a.repoLink:focus-visible {
+  color: var(--deep);
+  text-decoration-thickness: 2px;
+}

@@ -63,3 +63,32 @@ test("quick explanations preserve sentence offsets across Markdown and saved hig
   assert.match(definition("Argo Events")!,/trigger/);
   assert.deepEqual(glossaryTerms("RabbitMqEventPublisher /HTTP api"),[]);
 });
+
+test("repository links preserve spoken text and respect existing links and code blocks", async () => {
+  const { linkRepositories, repositoryParts } = await import("../src/RepositoryLinks");
+  const md = "From **demo-mono** to `demo-cd` and demo-infra. [demo-cd](https://example.org)\n\n    demo-mono";
+  const tree = toHast(fromMarkdown(md)) as Root;
+  linkRepositories()(tree);
+  highlightSpeech(0, true, [])(tree);
+  const urls: string[] = [];
+  let spoken = "";
+  function read(parent: Root | Element, active=false) {
+    for (const node of parent.children) {
+      if (node.type === "text" && active) spoken += node.value;
+      if (node.type !== "element") continue;
+      if (node.tagName === "a") urls.push(String(node.properties.href));
+      read(node, active || node.tagName === "mark");
+    }
+  }
+  read(tree);
+  assert.equal(spoken, speechCues(md)[0]);
+  assert.deepEqual(urls, [
+    "https://github.com/sample-org/demo-mono",
+    "https://github.com/sample-org/demo-cd",
+    "https://github.com/sample-org/demo-infra",
+    "https://example.org",
+  ]);
+  const text = "demo-cd-dev demo-mono/config.yml other/demo-cd demo-db.sql sample-team/demo-cd";
+  assert.deepEqual(repositoryParts(text), [{text}]);
+  assert.equal(repositoryParts("Sample-team/demo-db")[0].href, "https://github.com/sample-team/demo-db");
+});

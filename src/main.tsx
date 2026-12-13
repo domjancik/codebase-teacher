@@ -1,3 +1,4 @@
+import { RepositoryText } from "./RepositoryLinks";
 import { Conversation } from "./Conversation";
 import { usePointerReveal } from "./usePointerReveal";
 import { LessonSettings } from "./LessonSettings";
@@ -854,7 +855,7 @@ function App() {
                           ? seekSentence
                           : undefined} />
                     ) : (
-                      <p>{m.text}</p>
+                      <p><RepositoryText text={m.text}/></p>
                     )}
                     {m.extended && <small>You can ask to explore any of these points in more detail.</small>}
                     {m.sceneId && l.board.some((s) => s.id === m.sceneId && (s.type === "graph" || s.flow) && m !== l.partial) && (

@@ -1,3 +1,4 @@
+import { linkRepositories } from "./RepositoryLinks";
 import { glossaryTerms } from "./glossary";
 import type { Concept } from "../shared/types";
 import { memo } from "react";
@@ -25,7 +26,7 @@ export const TeacherReply = memo(function TeacherReply({ messageId, text, cue, c
         e.preventDefault();
         seek(e.target);
       }}>
-      <Markdown rehypePlugins={[[highlightSpeech, cue, !!onSeek, concepts?.filter(c => c.messageId === messageId) ?? [], glossaryTerms]]}
+      <Markdown rehypePlugins={[linkRepositories, [highlightSpeech, cue, !!onSeek, concepts?.filter(c => c.messageId === messageId) ?? [], glossaryTerms]]}
         components={{ img: ({alt}) => alt || null }}>{text}</Markdown>
     </div>
   );

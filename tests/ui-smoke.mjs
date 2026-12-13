@@ -526,7 +526,7 @@ try {
   await p.waitForTimeout(550);
   assert.match(await browse.innerText(),/Turn 6 of/);
   const oldTop=await p.locator(".conversation").evaluate(el=>el.scrollTop);
-  lesson.messages.push({role:"teacher",id:"new-reply",text:"Here is a new reply.",evidence:[]});
+  lesson.messages.push({role:"teacher",id:"new-reply",text:"Here is a new reply about `demo-cd`.",evidence:[]});
   lesson.seq++;
   await emit();
   await p.locator(".jumpLatest").filter({hasText:"New message"}).waitFor();
@@ -536,6 +536,9 @@ try {
     const el=document.querySelector(".conversation");
     return el.scrollHeight-el.clientHeight-el.scrollTop<2;
   });
+  const repoLink = p.locator("#reply-new-reply a.repoLink");
+  assert.equal(await repoLink.getAttribute("href"), "https://github.com/sample-org/demo-cd");
+  assert.equal(await repoLink.getAttribute("target"), "_blank");
   await browse.click();
   await p.keyboard.press("Escape");
   await p.locator(".turnIndex").waitFor({state:"hidden"});

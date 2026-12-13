@@ -1,3 +1,4 @@
+import { RepositoryText } from "./RepositoryLinks";
 import { lessonFields } from "./location";
 import { useEffect, useState } from "react";
 import type { Lesson, InvestigationReport } from "../shared/types";
@@ -64,11 +65,14 @@ export function InvestigationBoard({
       </div>
       <h1>{report?.title ?? "Check the implementation"}</h1>
       <div className="meta">
-        {pins.map((p) => (
-          <code key={p.repo} title={p.head}>
-            {p.repo.split("/").at(-1)} · {p.head.slice(0, 8)}
-          </code>
-        ))}
+        {pins.map(({repo, head}) => {
+          const label = repo.split("/").at(-1) + " · " + head.slice(0, 8);
+          const github = /^github\.com\/[\w-]+\/[\w.-]+$/i.test(repo) && /^[a-f0-9]{40}$/i.test(head);
+          return <code key={repo} title={head}>
+            {github ? <a className="repoLink" href={`https://${repo}/tree/${head}`}
+              target="_blank" rel="noopener noreferrer">{label}</a> : label}
+          </code>;
+        })}
       </div>
       {lesson.active && (
         <p role="status">
@@ -103,7 +107,7 @@ export function InvestigationBoard({
           {report.findings.map((f, i) => (
             <article key={i}>
               <strong>{f.kind}</strong>
-              <p>{f.text}</p>
+              <p><RepositoryText text={f.text}/></p>
               <Sources report={report} ids={f.evidence} />
             </article>
           ))}
@@ -111,16 +115,16 @@ export function InvestigationBoard({
             <article className="gaps">
               <h2>Still open</h2>
               {report.unknowns.map((u, i) => (
-                <p key={i}>{u}</p>
+                <p key={i}><RepositoryText text={u}/></p>
               ))}
             </article>
           )}
           {report.proposals.length > 0 && <h2>Proposed improvements</h2>}
           {report.proposals.map((p, i) => (
             <article key={i}>
-              <p>{p.change}</p>
+              <p><RepositoryText text={p.change}/></p>
               <p>
-                <b>How to verify</b> · {p.check}
+                <b>How to verify</b> · <RepositoryText text={p.check}/>
               </p>
               <Sources report={report} ids={p.evidence} />
             </article>
