@@ -1,3 +1,4 @@
+import { speechCues } from "../shared/speech";
 import { catalog } from "./catalog";
 import { editRecap } from "./recap";
 import express from "express";
@@ -7,6 +8,7 @@ import path from "node:path";
 import { config, provider, root, targetInput } from "./config";
 import { history, load, save } from "./store";
 import {
+  activeReply,
   authorize,
   cancel,
   events,
@@ -189,6 +191,29 @@ router.post("/cancel", (req, res) => {
   const { turnId } = z.object({ turnId: z.string().uuid().optional() }).parse(req.body ?? {});
   if (!turnId || load(res.locals.id).active === turnId) cancel(res.locals.id);
   res.json({ ok: true });
+});
+router.post("/concepts", (req, res) => {
+  const { messageId, cue, start, term, remove } = z.object({
+    messageId: z.string().min(1),
+    cue: z.number().int().nonnegative(),
+    start: z.number().int().nonnegative(),
+    term: z.string().trim().min(1).max(120),
+    remove: z.boolean().optional(),
+  }).strict().parse(req.body);
+  const lesson = load(res.locals.id);
+  const concepts = lesson.concepts ?? [];
+  const index = concepts.findIndex(c => c.messageId === messageId && c.cue === cue && c.start === start && c.term === term);
+  if (remove) {
+    if (index >= 0) concepts.splice(index, 1);
+  } else if (index < 0) {
+    const message = [...lesson.messages, activeReply(lesson)].find(m => m?.id === messageId);
+    const context = message?.role === "teacher" && !message.failure && speechCues(message.text)[cue];
+    if (!context || context.slice(start, start + term.length) !== term) throw Error("Select a term in one teacher sentence.");
+    concepts.unshift({ messageId, cue, start, term, context });
+  }
+  lesson.concepts = concepts;
+  publish(lesson, "concepts");
+  res.json(publicState(lesson));
 });
 router.post("/pace", (req, res) => {
   const settings = z.object({

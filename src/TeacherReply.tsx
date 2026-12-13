@@ -1,11 +1,13 @@
+import type { Concept } from "../shared/types";
 import { memo, useEffect, useRef } from "react";
 import Markdown from "react-markdown";
 import { highlightSpeech } from "../shared/speech";
 
-export const TeacherReply = memo(function TeacherReply({ messageId, text, cue, onSeek }: {
+export const TeacherReply = memo(function TeacherReply({ messageId, text, cue, concepts, onSeek }: {
   messageId: string;
   text: string;
   cue?: number;
+  concepts?: Concept[];
   onSeek?: (messageId: string, index: number) => void;
 }) {
   const body = useRef<HTMLDivElement>(null);
@@ -38,7 +40,7 @@ export const TeacherReply = memo(function TeacherReply({ messageId, text, cue, o
     if (index !== undefined) onSeek(messageId, Number(index));
   }
   return (
-    <div className="teacherReply" ref={body}
+    <div className="teacherReply" data-reply={messageId} ref={body}
       onClick={e => { if (window.getSelection()?.isCollapsed !== false) seek(e.target); }}
       onKeyDown={e => {
         if (!onSeek || !["Enter", " "].includes(e.key) || !(e.target instanceof Element) ||
@@ -46,7 +48,7 @@ export const TeacherReply = memo(function TeacherReply({ messageId, text, cue, o
         e.preventDefault();
         seek(e.target);
       }}>
-      <Markdown rehypePlugins={cue === undefined && !onSeek ? [] : [[highlightSpeech, cue, !!onSeek]]}
+      <Markdown rehypePlugins={[[highlightSpeech, cue, !!onSeek, concepts?.filter(c => c.messageId === messageId) ?? []]]}
         components={{ img: ({alt}) => alt || null }}>{text}</Markdown>
     </div>
   );

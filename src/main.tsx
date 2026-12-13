@@ -1,9 +1,11 @@
 import { evidenceBasis } from "../shared/evidence";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { SaveConcept, type SelectionKey } from "./SaveConcept";
 import { TeacherReply } from "./TeacherReply";
 import {
   Activity,
+  Bookmark,
   ArrowUp,
   Check,
   ChevronDown,
@@ -37,7 +39,7 @@ import { type Catalog, loadCatalog } from "./catalog";
 import { LessonVoice, type SpokenCue, type Playback } from "./voice";
 import "./style.css";
 import "./narration.css";
-type Panel = "history" | "diagnostics" | "recap" | null;
+type Panel = "concepts" | "history" | "diagnostics" | "recap" | null;
 const empty: TargetInput = {
   checkoutPath: null,
   pr: null,
@@ -341,6 +343,10 @@ function App() {
     setDraft("");
     setCaption("");
   }
+  async function changeConcept({messageId, cue, start, term}: SelectionKey, remove = false) {
+    const version = epoch.current;
+    reconcile(await request(path("concepts"), {messageId, cue, start, term, remove}), version);
+  }
   async function setPacing(settings: Pick<Lesson,"pace"|"checks">) {
     const version = epoch.current;
     const before = current.current;
@@ -550,6 +556,7 @@ function App() {
       className="app"
       style={{ "--rail": width + "%" } as React.CSSProperties}
     >
+      {active && !panel && <SaveConcept key={l.id} save={key => act(() => changeConcept(key))} />}
       <header className="top">
         <div className="brand">
           <span>
@@ -574,6 +581,11 @@ function App() {
           </>
         )}
         <nav>
+          {active && <button aria-label="Saved concepts" title="Select a term in a teacher reply to save it for later"
+            onClick={() => act(() => openPanel("concepts"))}>
+            <Bookmark size={15} fill={l.concepts?.length ? "currentColor" : "none"} />
+            <span>Saved concepts{l.concepts?.length ? " · " + l.concepts.length : ""}</span>
+          </button>}
           {active && (
             <button
               aria-label="Lesson recap"
@@ -668,7 +680,7 @@ function App() {
                     </span>
                     {m.superseded && <small>Superseded</small>}
                     {m.role === "teacher" ? (
-                      <TeacherReply messageId={m.id} text={m.text} cue={spokenCue?.messageId === m.id ? spokenCue.index : undefined}
+                      <TeacherReply concepts={l.concepts} messageId={m.id} text={m.text} cue={spokenCue?.messageId === m.id ? spokenCue.index : undefined}
                         onSeek={voiceStatus && voiceStatus !== "Connecting…" && !m.superseded && l.state !== "error"
                           ? seekSentence
                           : undefined} />
@@ -900,7 +912,7 @@ function App() {
                   <h1>{track ? track.title : repoName}</h1>
                   {flowMessage ? (
                     <div className="mobileFlow">
-                      <TeacherReply messageId={flowMessage.id} text={flowMessage.text}
+                      <TeacherReply concepts={l.concepts} messageId={flowMessage.id} text={flowMessage.text}
                         cue={spokenCue?.messageId === flowMessage.id ? spokenCue.index : undefined} />
                       <div className="paceTools">
                         <button onClick={() => setTab("chat")}>Reply or adjust pace</button>
@@ -1039,6 +1051,7 @@ function App() {
               <h2>
                 {
                   {
+                    concepts: "Saved concepts",
                     history: "Lesson history",
                     diagnostics: "Diagnostics",
                     recap: "Lesson recap",
@@ -1053,6 +1066,24 @@ function App() {
                 <X />
               </button>
             </div>
+            {panel === "concepts" && l && <>
+              <p>Select a term in a teacher reply and choose <b>Save for later</b>. Your highlights stay with this lesson.</p>
+              {l.concepts?.map(c => {
+                const {start} = c;
+                return <article className="concept" key={JSON.stringify(c)}>
+                  <h3>{c.term}</h3>
+                  <p>{c.context.slice(0,start)}<span className="savedTerm">{c.term}</span>{c.context.slice(start+c.term.length)}</p>
+                  <div className="actions">
+                    <button disabled={busy} onClick={()=>{
+                      setPanel(null);
+                      setTab("chat");
+                      void act(()=>teach("Help me explore “" + c.term + "” one idea at a time. How does it work in this example? " + c.context));
+                    }}>Deep dive</button>
+                    <button onClick={()=>act(()=>changeConcept(c,true))}>Remove</button>
+                  </div>
+                </article>;
+              })}
+            </>}
             {panel === "history" &&
               (dialog ? (
                 dialog.length ? (

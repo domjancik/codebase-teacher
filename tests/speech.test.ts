@@ -23,3 +23,22 @@ test("the highlighted text matches the spoken sentence across Markdown boundarie
     assert.equal(parts.join(""), cue);
   }
 });
+
+test("saved terms span Markdown leaves and stay inside the narrated sentence", () => {
+  const text = "Listen. Use **Argo** `Events` here.";
+  const tree = toHast(fromMarkdown(text)) as Root;
+  highlightSpeech(1,true,[{messageId:"one",cue:1,start:4,term:"Argo Events",context:"Use Argo Events here."}])(tree);
+  let saved = "";
+  function read(parent:Root | Element, speaking=false) {
+    for (const node of parent.children) {
+      if (node.type !== "element") continue;
+      if (String(node.properties.className) === "savedTerm") {
+        assert.ok(speaking);
+        for (const child of node.children) if (child.type === "text") saved += child.value;
+      }
+      read(node,speaking || node.tagName === "mark");
+    }
+  }
+  read(tree);
+  assert.equal(saved,"Argo Events");
+});

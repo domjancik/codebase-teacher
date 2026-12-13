@@ -61,6 +61,13 @@ await p.route("**/*", async (r) => {
         { id: "beta", repo: "another", head: "123456789", mode: "Teach-back" },
       ],
     });
+  if (path.endsWith("/concepts")) {
+    const key = r.request().postDataJSON();
+    assert.equal(key.term, "word");
+    assert.equal(key.start, 6);
+    lesson.concepts = [{...key, context:"First word."}];
+    return r.fulfill({json:lesson});
+  }
   if (path.endsWith("/provider")) {
     await providerGate;
     return r.fulfill({ json: { ...lesson, provider: "claude", seq: 100 } });
@@ -174,6 +181,16 @@ try {
   }
   await p.getByTitle("Connect microphone").click();
   await p.locator("mark.spokenCue").first().waitFor();
+  const beforeSave = await p.evaluate(() => window.media.length);
+  await p.locator(".teacherReply strong").first().evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  });
+  await p.getByText("Save for later", {exact:true}).click();
+  await p.locator("mark.spokenCue .savedTerm").first().waitFor();
+  assert.equal(await p.evaluate(() => window.media.length), beforeSave);
   await p.getByTitle("Pause narration").click();
   await p.getByTitle("Resume narration").click();
   await p.locator('[data-sentence="1"]').first().click();

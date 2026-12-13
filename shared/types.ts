@@ -132,7 +132,9 @@ export type LessonCard = RecapContent & {
 };
 export type DiagramFocus = { scene: string; step: string; expand: boolean };
 export type LessonAction = "answer" | "explain" | "hint" | "skip" | "research" | "prepare";
+export type Concept = { messageId: string; cue: number; start: number; term: string; context: string };
 export type Lesson = {
+  concepts?: Concept[];
   pace?: import("./flow").Pace;
   checks?: boolean;
   partial?: Message;

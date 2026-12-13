@@ -1673,3 +1673,28 @@ input::placeholder {
   .stripTools .listenOnly { padding-inline: 4px; }
   .stripTools .listenOnly svg { display: none; }
 }
+
+button.saveConcept {
+  position: fixed;
+  z-index: 100;
+  background: var(--deep);
+  color: white;
+  padding: 10px 14px;
+  border-radius: 9px;
+  box-shadow: 0 3px 12px #14221730;
+}
+.savedTerm {
+  background: #ffe8a4;
+  color: #44310b;
+  border-radius: 3px;
+  box-shadow: inset 0 -2px #c49125;
+}
+.spokenCue .savedTerm { background: transparent; color: inherit }
+.concept {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 16px;
+  overflow-wrap: anywhere;
+}
+.concept h3 { font-size: var(--fs-scene); margin-bottom: 6px }
+.concept .actions { margin-top: 12px }

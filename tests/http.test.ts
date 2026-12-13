@@ -115,6 +115,12 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
     }
     const first = await open(f.input);
     assert.ok(first.board.length);
+    const conceptPath = "lessons/" + first.id + "/concepts";
+    const key = {messageId:first.messages.at(-1).id, cue:0, start:19, term:"enqueue"};
+    assert.equal((await post(conceptPath, {...key, term:"invented"})).status, 400);
+    assert.equal((await post(conceptPath, {...key, cue:5})).status, 400);
+    assert.ok((await post(conceptPath, key)).ok);
+    assert.ok((await post(conceptPath, key)).ok);
     const pacePath = "lessons/" + first.id + "/pace";
     assert.equal((await post(pacePath, {pace:"turbo"})).status, 400);
     assert.ok((await post(pacePath, {pace:"slower", checks:false})).ok);
@@ -127,6 +133,9 @@ let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
       await fetch(url + "lessons/" + first.id + "/open")
     ).json();
     assert.equal(old.target.checkout, first.target.checkout);
+    assert.deepEqual(old.concepts, [{...key, context:"The handler awaits enqueue before returning 202."}]);
+    assert.equal(second.concepts, undefined);
+    assert.deepEqual((await (await post(conceptPath,{...key,remove:true})).json()).concepts, []);
     assert.equal(old.pace, "slower");
     assert.equal(old.checks, false);
     assert.equal(second.checks, undefined);
