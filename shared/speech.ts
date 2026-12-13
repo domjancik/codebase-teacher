@@ -3,13 +3,16 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { toHast } from "mdast-util-to-hast";
 import type { Element, Root, Text } from "hast";
 
+type Term = {term: string; start: number};
+type Lookup = (sentence: string) => Term[];
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const blocks = new Set(["p", "li", "ul", "ol", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "br", "hr"]);
 
 // Use the same rendered text for synthesis and highlighting. A sentence can
 // cross links, emphasis and inline code while retaining their markup.
-function indexSpeech(tree: Root, active?: number, seekable = false, concepts?: Concept[]) {
+function indexSpeech(tree: Root, active?: number, seekable = false, concepts?: Concept[], lookup?: Lookup) {
   const cues: string[] = [];
+  const terms: Term[][] = [];
   let leaves: { parent: Root | Element; node: Text; offset: number }[] = [];
   let text = "";
   function flush() {
@@ -32,6 +35,7 @@ function indexSpeech(tree: Root, active?: number, seekable = false, concepts?: C
           focus = false;
         }
       }
+      if (lookup) terms.push(lookup(spoken));
       cues.push(spoken);
     }
     for (const {parent, node} of leaves) {
@@ -52,7 +56,7 @@ function indexSpeech(tree: Root, active?: number, seekable = false, concepts?: C
             ...(seekable && part.focus && parent.type === "element" && parent.tagName !== "a" &&
               {role: "button", tabIndex: 0, ariaLabel: "Play from " + cues[part.index]}),
           },
-          children: highlightTerms(node.value.slice(part.start, part.end), part.offset, cues[part.index], part.index, concepts),
+          children: highlightTerms(node.value.slice(part.start, part.end), part.offset, cues[part.index], part.index, concepts, parent.type === "element" && parent.tagName === "a" ? [] : terms[part.index]),
         });
         start = part.end;
       }
@@ -91,25 +95,39 @@ export function speechCues(markdown: string) {
   return tree.type === "root" ? indexSpeech(tree) : [];
 }
 
-export function highlightSpeech(index?: number, seekable = false, concepts?: Concept[]) {
-  return (tree: Root) => { indexSpeech(tree, index, seekable, concepts); };
+export function highlightSpeech(index?: number, seekable = false, concepts?: Concept[], lookup?: Lookup) {
+  return (tree: Root) => { indexSpeech(tree, index, seekable, concepts, lookup); };
 }
 
 // Intersect the saved phrase with each Markdown leaf, preserving speech anchors.
-function highlightTerms(value: string, offset: number, sentence: string, cue: number, concepts?: Concept[]): (Text | Element)[] {
+function highlightTerms(value: string, offset: number, sentence: string, cue: number, concepts?: Concept[], terms: Term[] = []): (Text | Element)[] {
   const saved = concepts?.filter(c => c.cue === cue && c.context === sentence);
-  if (!saved?.length) return [{type:"text", value}];
+  if (!saved?.length && !terms.length) return [{type:"text", value}];
   const marked = new Uint8Array(value.length);
-  for (const concept of saved) {
+  for (const concept of saved ?? []) {
     const start = concept.start - offset;
     marked.fill(1, Math.max(0, start), Math.max(0, start + concept.term.length));
+  }
+  const hints: (Term | undefined)[] = new Array(value.length);
+  for (const item of terms) {
+    const start = item.start - offset;
+    hints.fill(item, Math.max(0, start), Math.max(0, start + item.term.length));
   }
   const nodes: (Text | Element)[] = [];
   for (let start = 0; start < value.length;) {
     let end = start + 1;
-    while (end < value.length && marked[end] === marked[start]) end++;
+    while (end < value.length && marked[end] === marked[start] && hints[end] === hints[start]) end++;
     const text: Text = {type:"text", value:value.slice(start,end)};
-    nodes.push(marked[start] ? {type:"element",tagName:"span",properties:{className:["savedTerm"]},children:[text]} : text);
+    const hint = hints[start];
+    const child: Element | Text = marked[start]
+      ? {type:"element",tagName:"span",properties:{className:["savedTerm"]},children:[text]} : text;
+    nodes.push(hint ? {
+      type:"element", tagName:"span", children:[child],
+      properties: {
+        dataTerm: hint.term, dataStart: hint.start,
+        ...(hint.start === offset + start && {role:"button",tabIndex:0,ariaLabel:"Explain " + hint.term}),
+      },
+    } : child);
     start = end;
   }
   return nodes;

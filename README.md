@@ -40,7 +40,7 @@ The twelve revised tracks use `server/foundations.ts` to locate shared implement
 
 **Explain** teaches one idea at a time. Answer the optional prediction or recall question in your own words, or select **Continue** to move ahead. Choose **Simplify** or **Example** to revisit an idea. **Lesson pace** changes the depth of future replies in this lesson. Turn off **Quick checks** to skip automatic questions. Ask for a full walkthrough to cover more in one reply.
 
-Select a term such as **Argo Events** in a teacher reply and choose **Save for later**. Open **Saved concepts** to review the sentence, remove a highlight or start a **Deep dive** in the same lesson.
+Tap a dotted term such as **Argo Events** in a teacher reply for a built-in definition. The lookup runs locally and keeps narration playing. Choose **Save for later** to keep it. You can also select any short phrase in a sentence to save it. Open **Saved concepts** to review the sentence, remove a highlight or start a **Deep dive** in the same lesson.
 
 For a documented interaction, the board can trace a route across owners. Dashed arrows show events and queues. Solid arrows show other handoffs, including HTTP. Select a stop to inspect its source. The teacher pointer follows the narrated part of the route.
 

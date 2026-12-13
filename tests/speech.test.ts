@@ -42,3 +42,24 @@ test("saved terms span Markdown leaves and stay inside the narrated sentence", (
   read(tree);
   assert.equal(saved,"Argo Events");
 });
+
+test("quick explanations preserve sentence offsets across Markdown and saved highlights", async () => {
+  const { glossaryTerms, definition } = await import("../src/glossary");
+  const text = "Use **Argo** Events with RabbitMQ.";
+  const tree = toHast(fromMarkdown(text)) as Root;
+  const context = speechCues(text)[0];
+  highlightSpeech(0,true,[{messageId:"one",cue:0,start:4,term:"Argo Events",context}],glossaryTerms)(tree);
+  const starts: unknown[] = [];
+  function read(parent:Root | Element) {
+    for (const node of parent.children) {
+      if (node.type !== "element") continue;
+      if (node.properties.dataTerm === "Argo Events") starts.push(node.properties.dataStart);
+      read(node);
+    }
+  }
+  read(tree);
+  assert.deepEqual(starts,[4,4]);
+  assert.equal(definition("Argo CD"),definition("ArgoCD"));
+  assert.match(definition("Argo Events")!,/trigger/);
+  assert.deepEqual(glossaryTerms("RabbitMqEventPublisher /HTTP api"),[]);
+});

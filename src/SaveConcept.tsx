@@ -1,8 +1,19 @@
-import { useEffect, useState } from "react";
+import { definition } from "./glossary";
+import { useEffect, useState, useLayoutEffect, useRef } from "react";
 import { BookmarkPlus } from "lucide-react";
 import type { Concept } from "../shared/types";
 
 export type SelectionKey = Omit<Concept, "context">;
+
+function locate(key: SelectionKey, rect: DOMRect) {
+  const width = definition(key.term) ? 320 : 190;
+  return {
+    ...key,
+    top: rect.top,
+    bottom: rect.bottom,
+    left: Math.max(8, Math.min(innerWidth - width - 8, rect.left)),
+  };
+}
 
 function selectedTerm() {
   const selection = window.getSelection();
@@ -26,15 +37,10 @@ function selectedTerm() {
   prefix.collapse(true);
   prefix.setStart(first, 0);
   const start = prefix.toString().length + range.toString().indexOf(term);
-  const rect = range.getBoundingClientRect();
-  return {
-    messageId: reply.dataset.reply,
-    cue: Number(cue),
-    start,
-    term,
-    top: rect.top > 65 ? rect.top - 48 : rect.bottom + 6,
-    left: Math.max(8, Math.min(innerWidth - 190, rect.left)),
-  };
+  return locate(
+    { messageId: reply.dataset.reply, cue: Number(cue), start, term },
+    range.getBoundingClientRect(),
+  );
 }
 
 export function SaveConcept({
@@ -43,32 +49,95 @@ export function SaveConcept({
   save: (selection: SelectionKey) => void;
 }) {
   const [selected, setSelected] = useState<ReturnType<typeof selectedTerm>>();
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = popup.current;
+    if (!selected || !box) return;
+    const h = box.offsetHeight;
+    const y =
+      selected.top > h + 16 ? selected.top - h - 8 : selected.bottom + 8;
+    box.style.top = Math.max(6, Math.min(innerHeight - h - 6, y)) + "px";
+  }, [selected]);
   useEffect(() => {
-    const update = () => setSelected(selectedTerm());
+    // A click can dispatch a collapsed selectionchange after the popup opens.
+    const update = () => {
+      if (window.getSelection()?.isCollapsed === false) setSelected(selectedTerm());
+    };
     const clear = () => setSelected(undefined);
+    const activate = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent) {
+        if (e.key === "Escape") clear();
+        if (!["Enter", " "].includes(e.key)) return;
+      }
+      if (!(e.target instanceof Element) || popup.current?.contains(e.target))
+        return;
+      if (window.getSelection()?.isCollapsed === false) return;
+      const el = e.target.closest<HTMLElement>("[data-term]");
+      const messageId = el?.closest<HTMLElement>("[data-reply]")?.dataset.reply;
+      const cue = el?.closest<HTMLElement>("[data-cue]")?.dataset.cue;
+      if (!el || !messageId || cue === undefined || el.closest("a")) {
+        if (e instanceof MouseEvent) clear();
+        return;
+      }
+      e.preventDefault();
+      setSelected(
+        locate(
+          {
+            messageId,
+            cue: Number(cue),
+            start: Number(el.dataset.start),
+            term: el.dataset.term!,
+          },
+          el.getBoundingClientRect(),
+        ),
+      );
+    };
+    document.addEventListener("click", activate);
+    document.addEventListener("keydown", activate);
     document.addEventListener("selectionchange", update);
     window.addEventListener("scroll", clear, true);
     window.addEventListener("resize", clear);
     return () => {
+      document.removeEventListener("click", activate);
+      document.removeEventListener("keydown", activate);
       document.removeEventListener("selectionchange", update);
       window.removeEventListener("scroll", clear, true);
       window.removeEventListener("resize", clear);
     };
   }, []);
   if (!selected) return null;
-  const { left, top, ...key } = selected;
+  const { left, top, bottom, ...key } = selected;
+  const meaning = definition(key.term);
   return (
-    <button
-      className="saveConcept"
+    <div
+      ref={popup}
+      className={meaning ? "termPopup hasMeaning" : "termPopup"}
       style={{ top, left }}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        save(key);
-        window.getSelection()?.removeAllRanges();
-        setSelected(undefined);
-      }}
     >
-      <BookmarkPlus size={16} /> Save for later
-    </button>
+      {meaning && (
+        <div role="status">
+          <button
+            className="closeMeaning"
+            aria-label="Close explanation"
+            onClick={() => setSelected(undefined)}
+          >
+            ×
+          </button>
+          <strong>{key.term}</strong>
+          <p>{meaning}</p>
+        </div>
+      )}
+      <button
+        className="saveConcept"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          save(key);
+          window.getSelection()?.removeAllRanges();
+          setSelected(undefined);
+        }}
+      >
+        <BookmarkPlus size={16} /> Save for later
+      </button>
+    </div>
   );
 }

@@ -16,7 +16,7 @@ const lesson = {
     {
       id: "opener",
       role: "teacher",
-      text: "First **word**. Second question?",
+      text: "First **word**. Can Argo Events send HTTP requests?",
       evidence: [],
     },
   ],
@@ -173,6 +173,17 @@ try {
     await p.setViewportSize({ width, height: 844 });
     await p.getByTitle("Listen only").click();
     await p.locator("mark.spokenCue").first().waitFor();
+    const hint = p.getByRole("button", {name:"Explain Argo Events",exact:true});
+    const plays = await p.evaluate(() => window.media.length);
+    await hint.click();
+    await p.locator(".termPopup p").filter({hasText:"RabbitMQ"}).waitFor();
+    const box = await p.locator(".termPopup").boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width);
+    await p.keyboard.press("Escape");
+    await hint.press("Enter");
+    await p.locator(".termPopup p").waitFor();
+    await p.getByLabel("Close explanation").click();
+    assert.equal(await p.evaluate(() => window.media.length), plays);
     assert.equal(await p.getByLabel("Hands-free").count(), 0);
     assert.equal(await p.evaluate(() => !!window.track || !!window.peerCreated), false);
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
@@ -196,7 +207,7 @@ try {
   await p.locator('[data-sentence="1"]').first().click();
   await p
     .locator("mark.spokenCue")
-    .filter({ hasText: "Second question?" })
+    .filter({ hasText: "Can Argo Events send HTTP requests?" })
     .waitFor();
   await p.getByLabel("Narration speed").selectOption("0.75");
   assert.equal(await p.evaluate(() => nowAudio.playbackRate), 0.75);

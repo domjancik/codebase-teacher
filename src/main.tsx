@@ -1,3 +1,4 @@
+import { definition } from "./glossary";
 import { evidenceBasis } from "../shared/evidence";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -1072,6 +1073,7 @@ function App() {
                 const {start} = c;
                 return <article className="concept" key={JSON.stringify(c)}>
                   <h3>{c.term}</h3>
+                  {definition(c.term) && <p className="termMeaning">{definition(c.term)}</p>}
                   <p>{c.context.slice(0,start)}<span className="savedTerm">{c.term}</span>{c.context.slice(start+c.term.length)}</p>
                   <div className="actions">
                     <button disabled={busy} onClick={()=>{

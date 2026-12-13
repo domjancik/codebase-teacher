@@ -1,3 +1,4 @@
+import { glossaryTerms } from "./glossary";
 import type { Concept } from "../shared/types";
 import { memo, useEffect, useRef } from "react";
 import Markdown from "react-markdown";
@@ -35,7 +36,7 @@ export const TeacherReply = memo(function TeacherReply({ messageId, text, cue, c
       rail.scrollTop += line.top - bounds.top - 12;
   }, [cue]);
   function seek(target: EventTarget) {
-    if (!onSeek || !(target instanceof Element) || target.closest("a")) return;
+    if (!onSeek || !(target instanceof Element) || target.closest("a, [data-term]")) return;
     const index = target.closest<HTMLElement>("[data-sentence]")?.dataset.sentence;
     if (index !== undefined) onSeek(messageId, Number(index));
   }
@@ -48,7 +49,7 @@ export const TeacherReply = memo(function TeacherReply({ messageId, text, cue, c
         e.preventDefault();
         seek(e.target);
       }}>
-      <Markdown rehypePlugins={[[highlightSpeech, cue, !!onSeek, concepts?.filter(c => c.messageId === messageId) ?? []]]}
+      <Markdown rehypePlugins={[[highlightSpeech, cue, !!onSeek, concepts?.filter(c => c.messageId === messageId) ?? [], glossaryTerms]]}
         components={{ img: ({alt}) => alt || null }}>{text}</Markdown>
     </div>
   );
