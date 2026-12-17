@@ -177,6 +177,9 @@ try {
   await customize();
   const hair = editor.getByRole("combobox",{name:"Hair",exact:true});
   const beard = editor.getByRole("combobox",{name:"Facial hair",exact:true});
+  const eyewear = editor.getByRole("combobox",{name:"Eyewear"});
+  assert.equal(await eyewear.inputValue(),"Auto");
+  await eyewear.selectOption("Cat eye");
   await hair.selectOption("Sweep");
   await beard.selectOption("Beard");
   await editor.getByLabel("Name").fill("Nova");
@@ -187,9 +190,11 @@ try {
   await saveTeacher();
   await p.locator(".presenter .teacherName").getByText("Nova").waitFor();
   await customize();
+  assert.equal(await eyewear.inputValue(),"Cat eye");
   assert.equal(await hair.inputValue(),"Sweep");
   assert.equal(await beard.inputValue(),"Beard");
   await editor.getByText("Reset to defaults").click();
+  assert.equal(await eyewear.inputValue(),"Auto");
   assert.equal(await hair.inputValue(),"None");
   assert.equal(await beard.inputValue(),"None");
   await p.keyboard.press("Escape");
@@ -763,9 +768,11 @@ try {
   await p.waitForFunction(()=>window.track?.enabled && window.media.length>0);
   assert.match(await p.evaluate(()=>window.media[0]), /&voice=ash$/);
   await customize();
+  assert.equal(await eyewear.inputValue(),"Cat eye");
   assert.equal(await hair.inputValue(),"Sweep");
   assert.equal(await beard.inputValue(),"Beard");
   await editor.getByText("Reset to defaults").click();
+  assert.equal(await eyewear.inputValue(),"Auto");
   assert.equal(await hair.inputValue(),"None");
   assert.equal(await beard.inputValue(),"None");
   await saveTeacher();

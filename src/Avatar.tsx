@@ -1,3 +1,4 @@
+import { frameFor } from "./eyewear";
 import { holograms } from "./holograms";
 import { useId } from "react";
 import { palettes, type TeacherPreferences } from "./teacher-preferences";
@@ -14,6 +15,7 @@ export function Avatar({
 }) {
   const id = useId();
   const { shell, trim, ink, ear } = palettes[profile.color];
+  const frames = frameFor(profile.eyewear);
   const classic = profile.color === "Sage";
   return (
     <svg
@@ -110,6 +112,15 @@ export function Avatar({
           <path className="mouth flat" d="M89 123 h22" />
           <ellipse className="mouth talking" cx="100" cy="123" rx="13" ry="10" />
         </g>
+        {frames && (profile.eyewear !== "Auto" || mood === "reading") && (
+          <g transform="translate(100 98) scale(.21 .19)" stroke={frames.color}
+            strokeWidth="11" strokeLinecap="round" strokeLinejoin="round">
+            {[1,-1].map(side=><g key={side} transform={`scale(${side} 1)`}>
+              <path d={frames.lens} fill={frames.tint}/>
+              <path d={frames.detail} fill="none"/>
+            </g>)}
+          </g>
+        )}
         {[profile.hair,profile.facialHair].flatMap(style=>holograms[style].map(([start,...segments],i)=>{
           const d="M"+start.join(" ")+segments.map(s=>(s.length===2?"L":"C")+s.join(" ")).join("")+"Z";
           return <g key={style+i} opacity=".89">

@@ -1,3 +1,4 @@
+import { frameFor } from "./eyewear";
 import { Hologram } from "./hologram3d";
 // The 3D teacher. A procedural robot built from primitives (no model or image
 // assets, so the strict Content-Security-Policy holds) whose face is a 2D
@@ -301,6 +302,7 @@ export class TeacherScene {
   private outfits = { "Bow tie": new Group(), Scarf: new Group(), Varsity: new Group() };
   private hair = new Hologram();
   private facialHair = new Hologram();
+  private glasses?: {color:string; tint:string; lens:Path2D; detail:Path2D};
   private head = new Group();
   private antenna = new Group();
   private handL = new Group();
@@ -546,6 +548,10 @@ export class TeacherScene {
   }
 
   setAppearance(profile: TeacherPreferences) {
+    if (!this.glasses || this.profile.eyewear !== profile.eyewear) {
+      const frame = frameFor(profile.eyewear);
+      this.glasses = frame && {...frame, lens:new Path2D(frame.lens), detail:new Path2D(frame.detail)};
+    }
     this.profile = profile;
     this.hair.setStyle(profile.hair);
     this.facialHair.setStyle(profile.facialHair);
@@ -873,25 +879,24 @@ export class TeacherScene {
         g.ellipse(cx + side * 44, 226, 28, 14, 0, 0, Math.PI * 2);
         g.fill();
       }
-      if (p.glasses > 0.02) {
-        g.globalAlpha = p.glasses;
-        g.strokeStyle = "#f0b74a";
-        g.lineWidth = 9;
-        g.beginPath();
-        g.arc(cx, cy, 78, 0, Math.PI * 2);
-        g.stroke();
-        g.globalAlpha = 1;
-      }
     }
-    if (p.glasses > 0.02) {
-      g.globalAlpha = p.glasses;
-      g.strokeStyle = "#f0b74a";
-      g.lineWidth = 9;
-      g.beginPath();
-      g.moveTo(256 - 26, 132);
-      g.quadraticCurveTo(256, 118, 256 + 26, 132);
-      g.stroke();
-      g.globalAlpha = 1;
+    const opacity = this.profile.eyewear === "Auto" ? p.glasses : 1;
+    if (this.glasses && opacity > 0.02) {
+      const {color, tint, lens, detail} = this.glasses;
+      g.save();
+      g.translate(256, 137);
+      g.globalAlpha = opacity;
+      g.strokeStyle = g.shadowColor = color;
+      g.fillStyle = tint;
+      g.shadowBlur = 7;
+      g.lineWidth = 10;
+      for (let i = 0; i < 2; i++) {
+        g.fill(lens);
+        g.stroke(lens);
+        g.stroke(detail);
+        g.scale(-1, 1);
+      }
+      g.restore();
     }
     // Mouth.
     g.strokeStyle = glow;

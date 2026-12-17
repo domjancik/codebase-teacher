@@ -1,3 +1,4 @@
+import { eyewear, type Eyewear } from "./eyewear";
 import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bot, Check, RotateCcw, X } from "lucide-react";
@@ -105,6 +106,14 @@ function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) 
               ))}
             </div>
           </fieldset>
+          <label className="eyewearChoice">Eyewear
+            <select aria-label="Eyewear" value={draft.eyewear}
+              onChange={e=>setDraft({...draft,eyewear:e.target.value as Eyewear})}>
+              {eyewear.map(style=><option key={style} value={style}>
+                {style === "Auto" ? "Auto · while searching" : style}
+              </option>)}
+            </select>
+          </label>
           <fieldset className="hologramFields">
             <legend>Holograms</legend>
             <label>Hair
