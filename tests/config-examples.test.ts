@@ -1,10 +1,18 @@
 import "./use-example";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { fixture } from "./fixture";
-import { configExamples, snippet } from "../server/config-examples";
-import type { BoardScene, LessonTarget } from "../shared/types";
+
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const scratch = mkdtempSync(path.join(tmpdir(), "examples-"));
+process.env.TEACHER_DATA_DIR = scratch;
+after(() => rmSync(scratch, { recursive: true, force: true }));
+const { configExamples, snippet } = await import("../server/config-examples");
+const { repositories } = await import("../server/local-runtime");
+import type { BoardScene } from "../shared/types";
 
 test("deployment examples match each step to exact values from the pinned revision", async (t) => {
   const repo = fixture();
@@ -23,11 +31,13 @@ test("deployment examples match each step to exact values from the pinned revisi
   }
   repo.git("add", ".");
   repo.git("commit", "-qm", "Pin values");
-  const target = {
-    repo: "github.com/sample-org/demo-cd",
-    checkout: repo.dir,
-    head: repo.git("rev-parse", "HEAD"),
-  } as LessonTarget;
+  repo.git(
+    "remote",
+    "set-url",
+    "origin",
+    "git@github.com:sample-org/demo-cd.git",
+  );
+  const target = await repositories.pin(repo.input, "Explain", "Developer");
   writeFileSync(
     repo.dir + "/regions/us-east-1/dev/services/alerts/values.yaml",
     "image:\n  tag: local",

@@ -52,7 +52,7 @@ In Explain and Teach-back, the teacher can credit one specific idea per answer. 
 
 The teacher uses recent successes to move ahead. A returning lesson can open with one due recall check. Successful reviews progress through intervals of 1, 3, 7, 14, 30 and 60 days. Early practice leaves the next due date in place. After a verified mistake on a known topic, the check becomes due in 10 minutes. The next successful due review starts the sequence again. Reviews happen during lessons.
 
-Everyone using the same local data directory shares one learner profile. Memory is scoped to the checkout, track and PR or comparison base. The teacher uses a record only when its source still matches the pinned revision. The local SQLite database stores the skill, question, source reference, outcome and time. The selected teaching runner receives a summary for personalization. The practice log stays out of recap exports.
+Everyone using the same local data directory shares one learner profile. Practice follows the learner, repository, track and PR or comparison base. Two clones with the same normalized remote share practice. Repositories with no recognized remote use the resolved checkout path. Existing lessons still open against their original checkout. The teacher uses a record only when its source still matches the pinned revision. The local SQLite database stores the skill, question, source reference, outcome and time. The selected teaching runner receives a summary for personalization. The practice log stays out of recap exports.
 
 ## Work through a lesson
 
@@ -153,6 +153,12 @@ The transport and playback choices follow the [GPT-Live delegation guide](https:
 - `TEACHER_DATA_DIR` changes the database, blob and worker directory. `TEACHER_CONFIG` selects an alternate local override file. Back up the entire data directory while the server is stopped to preserve the lessons.
 - Retrieval uses bounded excerpts. It prioritizes changed files, tests, entry points, and named symbols. For a large PR, ask about a specific path or symbol to narrow the evidence. A missing excerpt remains an open question.
 - This is a single-user loopback application. It rejects cross-origin requests, foreign Host headers and non-JSON writes. Its private files rely on the local operating-system account. It has no team publishing or employee scoring.
+
+### Local schema upgrades
+
+The first startup on an older database assigns a workspace and learner ID in SQLite and upgrades practice keys in one transaction (schema version 1). Lesson IDs, transcripts, answer snapshots and cached assets stay in place. Practice rows with no matching lesson remain untouched. An unsupported version or unrecognized legacy owner stops startup. Keep the database with its blob directory. To roll back, stop the app and restore the pre-upgrade backup alongside the previous release. Keep any newer data separately.
+
+The local runtime binds the lesson, progress, asset and repository adapters to one profile at startup. Sharing the data directory shares that profile. Remote names support continuity across checkouts. They do not prove a Git hosting account has access. The app continues to rely on the local OS account and loopback connection.
 
 ## Validation
 

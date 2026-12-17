@@ -1,6 +1,6 @@
+import { requireOwner } from "./identity";
 import { defaultVoice, speechVoices } from "../shared/speech-voices";
 import { links, pack } from "./pack";
-import { pullSuggestions } from "./pull-requests";
 import {configExamples,configTarget} from "./config-examples";
 import {configScene} from "../shared/config-examples";
 import { memory, memoryScope } from "./memory";
@@ -33,22 +33,14 @@ import {
 } from "./lesson";
 import { diagnostics } from "./doctor";
 import { voiceAcknowledgment, connect, connectPlayback, hasLiveControl, recoverPlayback, closeVoice, previewSpeech, speechAudio } from "./voice";
-import { secret, verifyAccess } from "./git";
+import { secret } from "./git";
+import { repositories, verifyLessonSources } from "./local-runtime";
+import { standalone } from "./standalone";
 const app = express(),
   port = Number(process.env.PORT || 4317);
 app.disable("x-powered-by");
+app.use(standalone(port));
 app.use((req, res, next) => {
-  const host = req.get("host") ?? "",
-    origin = req.get("origin");
-  const allowed = ["127.0.0.1:" + port, "localhost:" + port];
-  if (
-    !allowed.includes(host) ||
-    (origin && origin !== "http://" + host) ||
-    req.get("sec-fetch-site") === "cross-site"
-  ) {
-    res.sendStatus(403);
-    return;
-  }
   res.set({
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -86,7 +78,7 @@ app.post("/api/pull-requests", async (req,res) => {
     checkoutPath:z.string().trim().min(1), state:z.enum(["open","merged"]),
   }).strict().parse(req.body);
   try {
-    res.json(await pullSuggestions(checkoutPath,state));
+    res.json(await repositories.pulls(checkoutPath,state));
   } catch {
     res.status(503).json({error:"Couldn’t list PRs. Check the checkout and GitHub CLI sign-in, or enter a PR manually."});
   }
@@ -110,7 +102,7 @@ app.get("/api/lessons", async (_req, res) => {
   const entries = await Promise.all(
     history().map(async (row) => {
       try {
-        await verifyAccess(load(String(row.id)).target);
+        await verifyLessonSources(load(String(row.id)), false);
         return row;
       } catch {
         return null;
@@ -141,6 +133,7 @@ app.use("/api/lessons/:id", router);
 router.use(async (req, res, next) => {
   const id = (req.params as { id: string }).id;
   const l = load(id);
+  requireOwner(res.locals.principal, l.target);
   if (l.active && !live(l.id)) {
     l.active = null;
     l.state = "interrupted";
@@ -153,7 +146,7 @@ router.use(async (req, res, next) => {
     try {
       const force = (req.method === "GET" && req.path === "/open") ||
         (req.method === "POST" && req.path === "/refresh");
-      await authorize(req.path==="/resume"?{...l,investigation:undefined}:l, force, controller.signal);
+      await authorize(req.path === "/resume" && l.investigation ? { ...l, investigation: { ...l.investigation, open: false } } : l, force, controller.signal);
       if (res.destroyed) return;
     } finally {
       res.off("close", onClose);

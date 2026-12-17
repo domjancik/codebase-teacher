@@ -1,9 +1,12 @@
 import { investigationPeers } from "./catalog";
-import { git, pin, secret, verifyAccess } from "./git";
+import { secret } from "./git";
+import { repositories } from "./local-runtime";
 import { configKeys, type ConfigExample } from "../shared/config-examples";
 import type { BoardScene, Lesson, LessonTarget } from "../shared/types";
 
 import { deploymentRepo as repo, deploymentSources, pack } from "./pack";
+
+const { pin, verifyAccess } = repositories;
 
 export async function configTarget(l: Lesson) {
   if (!repo || !deploymentSources.includes(l.target.repo)) return;
@@ -51,25 +54,12 @@ export async function configExamples(target: LessonTarget, scene: BoardScene) {
   ];
   if (regions.length > 1) return [];
   const root = "regions/" + (regions[0] ?? pack!.deployment!.region);
-  const files = (
-    await git(target.checkout, "ls-tree", "-r", target.head, "--", root)
-  )
-    .split("\n")
-    .flatMap((row) => {
-      const match = row.match(
-        /^100(?:644|755) blob ([a-f0-9]+)\t(regions\/[a-z0-9-]+\/(dev|stage|prod)\/services\/([\w-]+)\/values\.yaml)$/,
-      );
-      return match
-        ? [
-            {
-              blob: match[1],
-              path: match[2],
-              environment: match[3],
-              service: match[4],
-            },
-          ]
-        : [];
-    });
+  const files = (await repositories.files(target, root)).flatMap(file => {
+    const match = file.path.match(
+      /^regions\/[a-z0-9-]+\/(dev|stage|prod)\/services\/([\w-]+)\/values\.yaml$/,
+    );
+    return match ? [{ ...file, environment: match[1], service: match[2] }] : [];
+  });
   const names = new Set(files.map((f) => f.service));
   const services = (text: string) => [
     ...new Set(
@@ -108,12 +98,8 @@ export async function configExamples(target: LessonTarget, scene: BoardScene) {
           (f) => f.environment === environment && f.service === candidates[0],
         );
         if (!file) continue;
-        if (!reads.has(file.blob))
-          reads.set(
-            file.blob,
-            await git(target.checkout, "cat-file", "blob", file.blob),
-          );
-        const block = snippet(reads.get(file.blob)!, section);
+        if (!reads.has(file.path)) reads.set(file.path, await file.read());
+        const block = snippet(reads.get(file.path)!, section);
         if (!block) continue;
         const highlight = block.lines.findIndex((row) =>
           row

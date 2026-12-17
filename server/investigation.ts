@@ -7,8 +7,11 @@ import type {
 } from "../shared/types";
 import { evidenceBasis } from "../shared/evidence";
 import { investigationNames, investigationPeers } from "./catalog";
-import { pin, investigateGit, secret, verifyAccess } from "./git";
+import { secret } from "./git";
+import { repositories as source } from "./local-runtime";
 import { structuredCommand, parseResult, jsonSchema } from "./runner";
+
+const { pin, investigate: investigateGit, verifyAccess } = source;
 
 export function wantsInvestigation(text: string) {
   if (

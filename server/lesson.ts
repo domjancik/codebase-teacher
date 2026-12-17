@@ -15,7 +15,8 @@ import { boardScene } from "../shared/board-schema";
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { config } from "./config";
-import { pin, evidence, hash, verifyAccess, secret } from "./git";
+import { hash, secret } from "./git";
+import { repositories, verifyLessonSources } from "./local-runtime";
 import {
   runner,
   skill,
@@ -46,6 +47,8 @@ import type {
   Step,
   TeacherTurn,
 } from "../shared/types";
+const { pin, evidence } = repositories;
+
 export const events = new EventEmitter();
 events.setMaxListeners(0);
 type LessonJob = {
@@ -546,7 +549,7 @@ export async function reopenInvestigation(id: string) {
   const thread = snapshot.investigation;
   if (!thread?.reports.length || thread.open || snapshot.active)
     throw Error("No saved report available right now.");
-  await Promise.all(thread.pins.map((t) => verifyAccess(t)));
+  await verifyLessonSources(snapshot, true);
   const l = load(id);
   if (l.seq !== snapshot.seq)
     throw Error("Lesson changed. Open the report again.");
@@ -737,7 +740,7 @@ export function startTurn(
   const started = Date.now();
   const task = async () => {
     try {
-      await verifyAccess(l.target, controller.signal);
+      await verifyLessonSources(l, false, controller.signal);
       if (!valid()) return;
       const privatePass = action === "prepare";
       const standingDirections = l.messages.filter(
@@ -1303,8 +1306,7 @@ export function publicState(l: Lesson) {
 }
 export async function authorize(l: Lesson, force = false, signal = new AbortController().signal) {
   signal.throwIfAborted();
-  await verifyAccess(l.target, signal);
-  if(l.investigation?.open)await Promise.all(l.investigation.pins.slice(1).map(t=>verifyAccess(t,signal)));
+  await verifyLessonSources(l, !!l.investigation?.open, signal);
   const pending = l.evidence.filter(e => e.kind === "context" &&
     (force || e.freshness !== "current" ||
       !(Date.now() - Date.parse(e.retrieved) < config.unblocked.ttlMinutes * 60000)));
@@ -1354,7 +1356,7 @@ export async function authorize(l: Lesson, force = false, signal = new AbortCont
   save(current);
 }
 export async function exportCard(l: Lesson) {
-  await verifyAccess(l.target);
+  await verifyLessonSources(l, false);
   if (l.evidence.some((e) => e.kind === "context"))
     throw Error(
       "This lesson uses restricted organizational sources. Its recap stays private.",

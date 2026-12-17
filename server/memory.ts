@@ -1,3 +1,4 @@
+import { practiceScope } from "./identity";
 import { z } from "zod";
 import type { EvidenceRef, Lesson } from "../shared/types";
 import { evidenceBasis } from "../shared/evidence";
@@ -36,17 +37,7 @@ export type Attempt = {
 };
 
 export function memoryScope(l: Pick<Lesson, "target">) {
-  const t = l.target;
-  return hash(
-    JSON.stringify([
-      t.actor,
-      t.checkout,
-      t.repo,
-      t.track?.trackId,
-      t.pr,
-      t.mergeBase,
-    ]),
-  );
+  return practiceScope(l.target);
 }
 
 const day = 86400000;
