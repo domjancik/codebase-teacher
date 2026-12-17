@@ -34,6 +34,7 @@ export function ScenePanel({
   focus,
   bubble,
   caption,
+  restingCaption,
   change,
   pin,
   pins,
@@ -47,7 +48,8 @@ export function ScenePanel({
   p: Position;
   bubble: HTMLDivElement | null;
   focus?: PointerTarget;
-  caption?: string;
+  caption?: React.ReactNode;
+  restingCaption?: React.ReactNode;
   change: (p: Position) => void;
   pin: (key: string) => void;
   pins: string[];
@@ -153,6 +155,10 @@ export function ScenePanel({
     .filter(Boolean)
     .join(" → ");
   const label = spokenLabel || (shared ? alternate : current.label);
+  const layout = layoutFor(scene);
+  const note = restingCaption
+    ? <div className="captions">{restingCaption}</div>
+    : layout !== "comparison" && <StepText text={label} />;
   const playback = useMemo(
     () =>
       seek && message
@@ -165,7 +171,6 @@ export function ScenePanel({
       t.stepId === current.id &&
       (t.flowIndex === undefined || t.flowIndex === index),
   )?.[0];
-  const layout = layoutFor(scene);
   const pick = (n: number) => {
     if (message && n === index && start !== undefined)
       seek?.(message.id, start);
@@ -242,10 +247,10 @@ export function ScenePanel({
             )}
           </div>
           {bubble ? (
-            !caption && layout !== "comparison" && createPortal(<StepText text={label} />, bubble)
+            !caption && createPortal(note, bubble)
           ) : caption ? (
             <div className="nearNote captions" aria-live="polite">{caption}</div>
-          ) : layout !== "comparison" && <StepText text={label} />}
+          ) : note}
           {scene.type === "graph" && (
             <div className="nodeActions">
               {onAsk && (

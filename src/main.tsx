@@ -12,6 +12,7 @@ import { evidenceBasis } from "../shared/evidence";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { SaveConcept, type SelectionKey } from "./SaveConcept";
+import { Inline, SpeechCaption } from "./Inline";
 import { TeacherReply } from "./TeacherReply";
 import {
   Activity,
@@ -71,24 +72,8 @@ const progressText: Record<string, string> = {
   retrieving: "Looking through the pinned sources…",
   composing: "Putting the answer together…",
 };
-// The presenter's bubble shows the last thing the teacher said, as plain text:
-// the closing paragraph, which in a lesson is usually the open question.
-function excerpt(text: string) {
-  const blocks = text
-    .replace(/```[\s\S]*?```/g, "")
-    .split(/\n\s*\n/)
-    .map((b) =>
-      b
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .replace(/^\s*(?:[#>]+|[-*]|\d+\.)\s+/gm, "")
-        .replace(/[`*]/g, "")
-        .trim(),
-    )
-    .filter(Boolean);
-  const last = blocks.at(-1) ?? "";
-  return last.length > 300
-    ? last.slice(0, 280).replace(/\s+\S*$/, "") + "…"
-    : last;
+function closingParagraph(text: string) {
+  return text.replace(/```[\s\S]*?```/g, "").trim().split(/\n\s*\n/).at(-1);
 }
 function useNarrow() {
   const query = "(max-width: 800px)";
@@ -674,12 +659,22 @@ function App() {
     lastTeacher = active
       ? l.messages.filter((m) => m.role === "teacher" && !m.superseded).at(-1)
       : undefined,
-    said =
-      progress ||
-      (lastTeacher ? excerpt(lastTeacher.text) : "") ||
-      "Ask me about anything in this revision.",
+    closing = lastTeacher && closingParagraph(lastTeacher.text),
+    said = progress || (closing ? <Inline text={closing} /> : "Ask me about anything in this revision."),
     captioned = active && !!voiceStatus && captions,
-    captionText = spokenCue?.text || caption || said,
+    // Retain the sentence independently of the live pointer. Ending playback
+    // releases the board and chat highlight without discarding the question.
+    held = !spokenCue && !busy && (playback?.finished || playback?.paused) ? playback : null,
+    cue = spokenCue ?? held,
+    source = cue?.messageId && l
+      ? l.partial?.id === cue.messageId ? l.partial
+        : l.messages.find(m => m.id === cue.messageId && !m.superseded)
+      : undefined,
+    formatted = React.useMemo(() => source && cue
+      ? <SpeechCaption text={source.text} index={cue.index} /> : undefined,
+      [source?.text, cue?.index]),
+    liveCaption = (spokenCue && (formatted ?? spokenCue.text)) || caption || progress,
+    captionText = liveCaption || formatted || said,
     presented = active && !narrow && !minimised;
   usePointerReveal(active && !narrow);
   function tangentLinks(after?: string) {
@@ -1184,7 +1179,8 @@ function App() {
                     </button>
                   </div>
                 </details>
-                <Board key={lessonVersion} l={l} openScene={openScene} seek={voiceStatus?seekSentence:undefined} onInterrupt={()=>voice.current?.stopSpeech()} spokenCue={spokenCue} caption={captioned && docked ? spokenCue?.text || caption || progress || undefined : undefined}
+                <Board key={lessonVersion} l={l} openScene={openScene} seek={voiceStatus?seekSentence:undefined} onInterrupt={()=>voice.current?.stopSpeech()} spokenCue={spokenCue} caption={captioned && docked && liveCaption}
+                  restingCaption={captioned && docked && !liveCaption && formatted}
                   teacher={docked && !narrow && <div className="lessonTeacher presence" data-state={teacherState}>
                     <div className="floatingFigure"><Teacher state={teacherState} level={level} mouthOpening={mouthOpening}/></div>
                     <button onClick={()=>setMinimised(true)} title="Minimise the teacher" aria-label="Minimise the teacher"><Minimize2 size={14}/></button>

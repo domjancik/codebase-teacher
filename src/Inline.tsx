@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { captionSpeech } from "../shared/speech";
 import Markdown from "react-markdown";
 
 // Board labels are single lines written by the teacher, so they carry the
@@ -40,5 +41,17 @@ export const StepText = memo(function StepText({ text }: { text: string }) {
         <Inline text={text} />
       )}
     </span>
+  );
+});
+
+// Captions are read-only. Leave navigation and sentence seeking in the chat.
+export const SpeechCaption = memo(function SpeechCaption({ text, index }: {
+  text: string;
+  index: number;
+}) {
+  return (
+    <Markdown allowedElements={marks} unwrapDisallowed rehypePlugins={[[captionSpeech, index]]}>
+      {text}
+    </Markdown>
   );
 });

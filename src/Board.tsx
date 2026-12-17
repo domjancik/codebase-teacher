@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { guideMaterial, stepPassage } from "./guide-focus";
 import { ConfigExamples, useConfigExamples } from "./ConfigExamples";
 import { FloatingNote } from "./FloatingNote";
@@ -32,7 +33,8 @@ type BoardProps = {
   spokenCue?: SpokenCue | null;
   onAsk?: Ask;
   teacher?: React.ReactNode;
-  caption?: string;
+  caption?: React.ReactNode;
+  restingCaption?: React.ReactNode;
 };
 
 function startAt(scene: BoardScene, l: Lesson): Position {
@@ -58,6 +60,7 @@ export function Board({
   onAsk,
   teacher,
   caption,
+  restingCaption,
   onInterrupt,
   seek,
   onWalk,
@@ -69,6 +72,10 @@ export function Board({
       return true;
     }
   });
+  const [browsing, setBrowsing] = useState(false);
+  useEffect(() => {
+    if (spokenCue) setBrowsing(false);
+  }, [spokenCue]);
   const [manual, setManual] = useState(l.view?.pinned ? l.view.scene : "");
   const [pins, setPins] = useState(() =>
     materialsFor(l, l.view?.materials ?? []),
@@ -84,7 +91,10 @@ export function Board({
   const [dismissed, setDismissed] = useState<string[]>([]);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (openScene) setManual(openScene.id);
+    if (openScene) {
+      setBrowsing(true);
+      setManual(openScene.id);
+    }
   }, [openScene]);
   const speaking = spokenCue
     ? l.partial?.id === spokenCue.messageId
@@ -336,6 +346,10 @@ export function Board({
     );
   const presenterScene =
     target && extras.includes("scene:" + narrated?.id) ? narrated : primary;
+  function selectScene(id: string) {
+    setBrowsing(true);
+    setManual(id);
+  }
   function panel(scene: BoardScene) {
     const p = speakingPosition(scene);
     const focus = narrated === scene ? target : undefined;
@@ -350,13 +364,15 @@ export function Board({
           teacher && !spotlight && presenterScene === scene ? bubble : null
         }
         caption={!spotlight && presenterScene === scene ? caption : undefined}
+        restingCaption={!browsing && presenterScene === scene && restingCaption}
         change={(next) => {
+          setBrowsing(true);
           if (scene === narrated && speaking) onInterrupt?.();
           move(scene, next);
         }}
         pin={pin}
         pins={pins}
-        select={setManual}
+        select={selectScene}
         onAsk={
           onAsk &&
           ((id, step, label, expand) => {
@@ -376,13 +392,12 @@ export function Board({
     <div className="boardBody studio" ref={body}>
       {teacher && (
         <FloatingNote teacher={teacher} contextual={!!target}>
-          <div className="nearNote" ref={setBubble}>
-            {caption && (
-              <div className="captions" aria-live="polite">
-                {caption}
-              </div>
-            )}
-          </div>
+          {/* Keep this host portal-only. Direct text updates can otherwise
+              clear a step note mounted here during the same React commit. */}
+          <div className="nearNote" ref={setBubble} />
+          {bubble && caption && createPortal(
+            <div className="captions" aria-live="polite">{caption}</div>, bubble,
+          )}
         </FloatingNote>
       )}
       {pointerEnabled && (
@@ -392,7 +407,7 @@ export function Board({
         <select
           aria-label="Board scene"
           value={primary.id}
-          onChange={(e) => setManual(e.target.value)}
+          onChange={(e) => selectScene(e.target.value)}
         >
           {l.board.map((s) => (
             <option
@@ -490,7 +505,7 @@ export function Board({
                   <button
                     onClick={() => {
                       pin("scene:" + primary.id);
-                      setManual(scene.id);
+                      selectScene(scene.id);
                     }}
                   >
                     Make primary

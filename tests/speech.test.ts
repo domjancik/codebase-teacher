@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toHast } from "mdast-util-to-hast";
 import type { Element, Root } from "hast";
-import { highlightSpeech, speechCues } from "../shared/speech";
+import { captionSpeech, highlightSpeech, speechCues } from "../shared/speech";
 
 test("the highlighted text matches the spoken sentence across Markdown boundaries", () => {
   const markdown = "**Start** with `deploy.yml`. Then read [the guide](https://example.com).\n\n- A queue\n- A worker";
@@ -92,4 +92,20 @@ test("repository links preserve spoken text and respect existing links and code 
   const text = "demo-cd-dev demo-mono/config.yml other/demo-cd demo-db.sql sample-team/demo-cd";
   assert.deepEqual(repositoryParts(text), [{text}]);
   assert.equal(repositoryParts("Sample-team/demo-db")[0].href, "https://github.com/sample-team/demo-db");
+});
+
+test("bubble isolates a cue by position and keeps inline formatting without a live highlight", () => {
+  const tree = toHast(fromMarkdown("What runs next? **What runs** `next`? Then stop.")) as Root;
+  captionSpeech(1)(tree);
+  const tags: string[] = [];
+  function read(parent: Root | Element): string {
+    return parent.children.map(node => {
+      if (node.type === "text") return node.value;
+      if (node.type !== "element") return "";
+      tags.push(node.tagName);
+      return read(node);
+    }).join("");
+  }
+  assert.equal(read(tree), "What runs next?");
+  assert.ok(tags.includes("strong") && tags.includes("code") && !tags.includes("mark"));
 });

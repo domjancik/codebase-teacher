@@ -99,6 +99,27 @@ export function highlightSpeech(index?: number, seekable = false, concepts?: Con
   return (tree: Root) => { indexSpeech(tree, index, seekable, concepts, lookup); };
 }
 
+// Keep the original Markdown ancestors of a single spoken sentence. Matching
+// by cue index also handles repeated text and sentences split across elements.
+export function captionSpeech(index: number) {
+  return (tree: Root) => {
+    indexSpeech(tree, index);
+    function keep(parent: Root | Element) {
+      parent.children = parent.children.filter((child): child is Element => {
+        if (child.type !== "element") return false;
+        if (child.tagName === "mark") {
+          child.tagName = "span";
+          child.properties = {};
+          return true;
+        }
+        keep(child);
+        return child.children.length > 0;
+      });
+    }
+    keep(tree);
+  };
+}
+
 // Intersect the saved phrase with each Markdown leaf, preserving speech anchors.
 function highlightTerms(value: string, offset: number, sentence: string, cue: number, concepts?: Concept[], terms: Term[] = []): (Text | Element)[] {
   const saved = concepts?.filter(c => c.cue === cue && c.context === sentence);

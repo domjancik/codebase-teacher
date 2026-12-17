@@ -407,6 +407,12 @@ try {
     .waitFor();
   assert.deepEqual(await pointed.allTextContents(),["Queue"]);
   assert.equal(await p.getByLabel("Scene step").inputValue(),"1");
+  async function checkQuestion() {
+    const bubble = p.locator(".nearNote .captions");
+    assert.equal(await bubble.innerText(),"What runs next?");
+    assert.equal(await bubble.locator("strong").innerText(), "runs");
+    assert.equal(await bubble.locator("code").innerText(), "next");
+  }
   assert.equal(await p.locator(".nearNote .captions").innerText(),"Here is the ending.");
   await p.waitForFunction(() => window.pointerMoves.length === 1);
   await marker.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
@@ -495,6 +501,7 @@ try {
   await p.emulateMedia({reducedMotion:"reduce"});
   assert.equal(await marker.evaluate(el => getComputedStyle(el).transitionDuration), "0s");
   await p.emulateMedia({reducedMotion:"no-preference"});
+  lesson.partial.text += "\n\nWhat **runs** `next`?";
   lesson.messages.push(lesson.partial);
   delete lesson.partial;
   lesson.seq++;
@@ -546,6 +553,11 @@ try {
   await overlay.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
   assert.ok((await overlay.boundingBox()).x < bubble.x);
   await verifyClearBoard();
+  await checkQuestion();
+  await p.evaluate(() => nowAudio.onended());
+  await p.locator("mark.spokenCue").first().waitFor({state:"hidden"});
+  await checkQuestion();
+  assert.equal(await p.locator("mark.spokenCue").count(), 0);
   // Force a trip to the header and reverse it midway through the glide.
   await overlay.evaluate(async el => {
     const board = el.closest(".board");
@@ -575,6 +587,10 @@ try {
     await Promise.all(el.getAnimations({subtree:true}).filter(a=>a.effect.getKeyframes().some(k=>k.transform) && a.effect.getTiming().iterations===1).map(a => a.finished));
     if (!near(home, pose())) throw Error("Teacher missed home "+home+" vs "+pose());
   });
+  await p.getByTitle("Previous step").click();
+  await overlay.locator(".stepText").filter({hasText:"Here is the beginning."}).waitFor();
+  await p.getByTitle("Next step").click();
+  await overlay.locator(".stepText").filter({hasText:"Here is the ending."}).waitFor();
   // Attach two sources and a second diagram while keeping the original route.
   lesson.evidence.push({...lesson.evidence[0],id:"test",kind:"test",path:"handler.test.ts",text:"expect(accept()).toBe(202)"});
   lesson.board.push({

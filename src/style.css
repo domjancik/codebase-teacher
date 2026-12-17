@@ -607,6 +607,8 @@ input::placeholder { color: light-dark(#77837a, var(--muted)); }
 .scene h2 strong {
   font-weight: 650;
 }
+.bubbleText code,
+.captions code,
 .stepText code,
 .scene h2 code,
 .mapNode code {
