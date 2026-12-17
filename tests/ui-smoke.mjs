@@ -146,12 +146,14 @@ await p.addInitScript(() => {
   window.media = [];
   window.Audio = class {
     play() {
-      window.media.push(this.src);
+      if (this.src.startsWith("/api/voice/preview/")) window.sample = this;
+      else window.media.push(this.src);
       window.nowAudio = this;
       this.onplaying();
       return Promise.resolve();
     }
     pause() {
+      this.paused = true;
       this.onpause?.();
     }
     load() {}
@@ -205,10 +207,23 @@ try {
   await beard.selectOption("Beard");
   await editor.getByLabel("Name").fill("Nova");
   const voicePicker = editor.getByLabel("Voice");
+  const preview = editor.getByRole("button",{name:"Preview voice"});
+  const stopPreview = editor.getByRole("button",{name:"Stop preview"});
+  await preview.click();
+  assert.equal(await p.evaluate(()=>window.sample.src), "/api/voice/preview/coral");
   const labels = await voicePicker.locator("option").allTextContents();
   assert.ok(labels.every(label => / · (Male|Female|Neutral)$/.test(label)));
   assert.ok(labels.includes("Coral · Female") && labels.includes("Alloy · Neutral"));
   await voicePicker.selectOption("cedar");
+  await preview.waitFor();
+  assert.ok(await p.evaluate(()=>window.sample.paused));
+  await preview.click();
+  assert.equal(await p.evaluate(()=>window.sample.src), "/api/voice/preview/cedar");
+  await p.evaluate(()=>window.sample.onerror());
+  await editor.getByText(/Couldn’t play/).waitFor();
+  await preview.click();
+  await stopPreview.click();
+  assert.ok(await p.evaluate(()=>window.sample.paused));
   assert.equal(await voicePicker.locator("option:checked").textContent(), "Cedar · Male");
   for (const name of ["Sky", "Scarf", "Spark"])
     await editor.getByRole("radio",{name}).check();
@@ -784,8 +799,11 @@ try {
     assert.equal(await editor.getByRole("radio",{name}).isChecked(),true);
   assert.equal(await editor.getByLabel("Voice").inputValue(),"cedar");
   await editor.getByLabel("Voice").selectOption("ash");
+  await preview.click();
+  assert.equal(await p.evaluate(()=>window.sample.src), "/api/voice/preview/ash");
   await saveTeacher();
   assert.deepEqual(await p.evaluate(()=>[!!window.track,window.media.length]),[false,0]);
+  await p.waitForFunction(()=>window.sample?.paused);
   await audioChoice("Listen only").click();
   await p.getByRole("button",{name:"Start lesson"}).click();
   await p.waitForFunction(()=>window.media.length>0);
@@ -800,6 +818,11 @@ try {
   await p.waitForFunction(()=>window.track?.enabled && window.media.length>0);
   assert.match(await p.evaluate(()=>window.media[0]), /&voice=ash$/);
   await customize();
+  await preview.click();
+  assert.equal(await p.evaluate(()=>window.track.enabled), false);
+  await p.evaluate(()=>window.sample.onended());
+  await p.waitForFunction(()=>window.track.enabled && window.media.length===2);
+  assert.equal(await p.evaluate(()=>window.media[0]===window.media[1]), true);
   assert.equal(await eyewear.inputValue(),"Browline");
   assert.ok(await mint.isChecked());
   assert.equal(await hair.inputValue(),"Sweep");
@@ -811,7 +834,7 @@ try {
   assert.equal(await beard.inputValue(),"None");
   await saveTeacher();
   await p.locator(".strip strong").getByText("Teacher").waitFor();
-  assert.deepEqual(await p.evaluate(()=>[window.track.enabled,window.media.length]),[true,1]);
+  assert.deepEqual(await p.evaluate(()=>[window.track.enabled,window.media.length]),[true,2]);
   await p.getByTitle("Replay full reply").click();
   assert.match(await p.evaluate(()=>window.media.at(-1)), /&voice=coral$/);
   await p.goto(setupURL);

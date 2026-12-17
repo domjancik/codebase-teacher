@@ -114,9 +114,16 @@
   background: var(--surface);
   font-weight: 400;
 }
-.teacherFields > small, .teacherFields fieldset { grid-column: 1 / -1; }
+.sampleControls, .teacherFields fieldset { grid-column: 1 / -1; }
 .teacherFields small { color: var(--muted); font-weight: 400; }
-.teacherFields > small { margin-top: -7px; }
+.sampleControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sampleControls button { flex: 0 0 128px; min-height: 36px; }
+.sampleControls:has(button) { min-height: 4.5em; }
+.sampleControls small { line-height: 1.35; }
 .teacherFields fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
 .teacherFields legend { padding: 0; margin-bottom: 6px; }
 .teacherFields legend small { margin-left: 4px; }

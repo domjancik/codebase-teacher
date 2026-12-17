@@ -65,6 +65,8 @@ export class LessonVoice {
   private decision?: AbortController;
   private closed = false;
   private speaking = false;
+  private previewing = false;
+  private resumeAfterPreview = false;
   private listening = true;
   private handsFree = true;
   private turn = new VoiceTurn();
@@ -203,7 +205,7 @@ export class LessonVoice {
     old?.close();
     this.turn=new VoiceTurn();
     for (const t of this.stream!.getTracks()) {
-      t.enabled = this.listening;
+      t.enabled = this.listening && !this.previewing;
       pc.addTrack(t, this.stream!);
     }
     const channel = pc.createDataChannel("oai-events");
@@ -276,14 +278,28 @@ export class LessonVoice {
   }
   listen(on: boolean) {
     this.listening = on;
-    this.stream?.getAudioTracks().forEach((t) => (t.enabled = on));
+    this.stream?.getAudioTracks().forEach((t) => (t.enabled = on && !this.previewing));
     if (!this.speaking) this.state(this.idleState);
+  }
+  beginPreview() {
+    this.previewing = true;
+    this.stream?.getAudioTracks().forEach(t => { t.enabled = false; });
+    if (this.acknowledgmentTurn) this.stopSpeech();
+    this.resumeAfterPreview = !!this.narration && !this.narration.paused && !this.narration.finished;
+    this.pause();
+    return () => {
+      if (this.closed) return;
+      this.previewing = false;
+      this.listen(this.listening);
+      if (this.resumeAfterPreview && this.narration?.paused) this.resume();
+      this.resumeAfterPreview = false;
+    };
   }
   workingTurn(active: string | null, started: boolean, previous = "", input = "") {
     if (this.acknowledgmentTurn && this.acknowledgmentTurn !== active) this.stopSpeech();
     if (!started || !active || active === this.lastAnnounced || this.closed || !this.ready) return;
     this.lastAnnounced = active;
-    if (this.audio || this.turn.hasFloor) return;
+    if (this.previewing || this.audio || this.turn.hasFloor) return;
     this.acknowledgmentTurn = active;
     let choice = fallbackChoice(previous, input);
     const decision = new AbortController();
@@ -355,7 +371,7 @@ export class LessonVoice {
   }
   resume() {
     const n = this.narration;
-    if (!n || this.closed) return;
+    if (!n || this.closed || this.previewing) return;
     if (n.finished) return this.replay();
     if (!n.paused) return;
     n.paused = false;
@@ -436,6 +452,13 @@ export class LessonVoice {
     this.releaseAudio();
     this.waitingForMore = false;
     n.index = index;
+    if (this.previewing) {
+      this.resumeAfterPreview = true;
+      n.paused = true;
+      n.finished = false;
+      this.notify();
+      return;
+    }
     n.paused = n.finished = false;
     this.notify();
     return this.play(this.prepare(n.messageId, index), {messageId: n.messageId, index, text: n.cues[index]});

@@ -249,6 +249,13 @@ function speechParts(text: string) {
   return parts;
 }
 
+// A preview never accepts learner text or needs access to a lesson.
+export function previewSpeech(voice: SpeechVoice, signal: AbortSignal) {
+  const input = "Let's trace one request together. Where do you think it goes next?";
+  const metadata = { renderer: "voice-preview/v1", model: "gpt-4o-mini-tts", voice, input };
+  return renderSpeechPart(input, signal, hash(JSON.stringify(metadata)), metadata, voice);
+}
+
 async function renderSpeechPart(input: string, signal: AbortSignal, k: string, metadata: object, voice: SpeechVoice) {
   const cached = cachedBytes(k);
   if (cached) return [cached];

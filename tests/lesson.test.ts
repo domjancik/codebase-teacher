@@ -788,7 +788,7 @@ test("steering interrupts a pending answer and scopes ongoing directions to the 
 });
 
 test("approved teacher audio yields bytes before synthesis finishes and caches the complete clip", async () => {
-  const {speechAudio} = await import("../server/voice");
+  const {speechAudio, previewSpeech} = await import("../server/voice");
   const x = await newLesson(f.input, "Teach-back", "codex", "Developer");
   const opening = x.messages[0];
   const previousFetch = globalThis.fetch;
@@ -822,6 +822,14 @@ test("approved teacher audio yields bytes before synthesis finishes and caches t
     for await (const chunk of alternate) assert.ok(chunk.length);
     await speechAudio(x, opening.id, signal, undefined, undefined, "cedar");
     assert.deepEqual(voices, ["coral", "cedar"]);
+    for (const voice of ["cedar", "coral"] as const) {
+      const sample = await previewSpeech(voice, signal);
+      assert.ok(!Array.isArray(sample));
+      finish();
+      for await (const chunk of sample) assert.ok(chunk.length);
+      assert.deepEqual(await previewSpeech(voice, signal), [Buffer.from([1, 2, 3])]);
+    }
+    assert.deepEqual(voices, ["coral", "cedar", "cedar", "coral"]);
     await assert.rejects(speechAudio(x, opening.id, signal, 1, "expired"), /Reconnect/);
   } finally {
     globalThis.fetch = previousFetch;

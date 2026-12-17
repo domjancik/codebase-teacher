@@ -32,7 +32,7 @@ import {
   switchProvider,
 } from "./lesson";
 import { diagnostics } from "./doctor";
-import { voiceAcknowledgment, connect, connectPlayback, hasLiveControl, recoverPlayback, closeVoice, speechAudio } from "./voice";
+import { voiceAcknowledgment, connect, connectPlayback, hasLiveControl, recoverPlayback, closeVoice, previewSpeech, speechAudio } from "./voice";
 import { secret, verifyAccess } from "./git";
 const app = express(),
   port = Number(process.env.PORT || 4317);
@@ -72,6 +72,14 @@ app.use((req, res, next) => {
     return;
   }
   next();
+});
+app.get("/api/voice/preview/:voice", async (req, res) => {
+  const voice = z.enum(speechVoices).parse(req.params.voice);
+  const controller = new AbortController();
+  res.once("close", () => controller.abort());
+  const chunks = await previewSpeech(voice, controller.signal);
+  res.type("audio/mpeg").set("Accept-Ranges", "none");
+  await pipeline(chunks, res, { signal: controller.signal });
 });
 app.post("/api/pull-requests", async (req,res) => {
   const {checkoutPath,state} = z.object({

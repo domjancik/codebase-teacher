@@ -1,7 +1,7 @@
 import { eyewear, frameColors, type FrameColor, type Eyewear } from "./eyewear";
 import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bot, Check, RotateCcw, X } from "lucide-react";
+import { Bot, Check, RotateCcw, Square, Volume2, X } from "lucide-react";
 import { speechVoices, type SpeechVoice } from "../shared/speech-voices";
 import { Teacher, TeacherProfile } from "./Teacher";
 import {
@@ -26,7 +26,7 @@ const voiceSound: Record<SpeechVoice, "Female" | "Male" | "Neutral"> = {
   verse: "Male",
 };
 
-type Props = { hasVoice: boolean; onSave: (profile: TeacherPreferences) => void };
+type Props = { hasVoice: boolean; beginPreview: () => (() => void) | undefined; onSave: (profile: TeacherPreferences) => void };
 
 export function TeacherCustomizer(props: Props) {
   const [open, setOpen] = useState(false);
@@ -41,9 +41,38 @@ export function TeacherCustomizer(props: Props) {
   </>;
 }
 
-function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) {
+function Editor({ hasVoice, beginPreview, onSave, onClose }: Props & { onClose: () => void }) {
   const profile = useContext(TeacherProfile);
   const [draft, setDraft] = useState(profile);
+  const [sample, setSample] = useState<"idle" | "loading" | "playing" | "error">("idle");
+  const cancelSample = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    setSample("idle");
+    return () => cancelSample.current?.();
+  }, [draft.voice]);
+  function toggleSample() {
+    if (cancelSample.current) return cancelSample.current();
+    const audio = new Audio();
+    const restore = beginPreview();
+    const stop = (failed = false) => {
+      if (cancelSample.current !== stop) return;
+      cancelSample.current = null;
+      audio.onplaying = audio.onended = audio.onerror = null;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      restore?.();
+      setSample(failed ? "error" : "idle");
+    };
+    cancelSample.current = stop;
+    setSample("loading");
+    audio.onplaying = () => setSample("playing");
+    audio.onended = () => stop();
+    audio.onerror = () => stop(true);
+    audio.src = "/api/voice/preview/" + draft.voice;
+    void audio.play().catch(() => stop(true));
+  }
+  const sampling = sample === "loading" || sample === "playing";
   const [previewFrames, setPreviewFrames] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -68,7 +97,7 @@ function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) 
         </header>
         <div className="teacherPreview" style={{ backgroundColor: palette.shell }}>
           <TeacherProfile.Provider value={previewFrames && draft.eyewear === "Auto" ? {...draft, eyewear:"Round gold"} : draft}>
-            <Teacher state="ready" />
+            <Teacher state={sample === "playing" ? "speaking" : "ready"} />
           </TeacherProfile.Provider>
           <bdi>{draft.name.trim() || defaultTeacher.name}</bdi>
         </div>
@@ -83,9 +112,18 @@ function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) 
               {speechVoices.map(v => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)} · {voiceSound[v]}</option>)}
             </select>
           </label>
-          <small id="voiceHelp">Labels describe how the voice typically sounds in English. {hasVoice
-            ? "AI voice for the next sentence and replays. Short acknowledgments are prerecorded."
-            : "Voice is off. Set OPENAI_API_KEY on the server to enable AI narration."}</small>
+          <div className="sampleControls">
+            {hasVoice && <button type="button" className="outline" onClick={toggleSample}>
+              {sampling ? <Square size={14} /> : <Volume2 size={16} />}
+              {sample === "loading" ? "Cancel" : sampling ? "Stop preview" : "Preview voice"}
+            </button>}
+            <small id="voiceHelp" role="status">
+              {!hasVoice ? "Voice is off. Set OPENAI_API_KEY on the server to enable AI narration."
+                : sample === "error" ? "Couldn’t play this voice. Try again."
+                : sample === "loading" ? "Preparing sample…"
+                : "Labels reflect how voices sound in English. Short replies like “Let me check” are prerecorded."}
+            </small>
+          </div>
           <fieldset>
             <legend>Color <small>{draft.color}</small></legend>
             <div className="teacherChoices swatches">

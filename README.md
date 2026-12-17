@@ -114,7 +114,7 @@ Setup instructions are available in the [Unblocked MCP guide](https://docs.getun
 
 Select **Customize teacher** in the top bar on setup or during a lesson. On smaller screens, use the robot icon. Choose **Eyewear** to keep a frame on throughout lessons. **Browline** combines a flat upper rim with rounded lenses. **Frame color** changes the rims independently of the shell and lens tint. **Original** restores each style’s own color. **Auto** shows glasses while searching and **None** hides them. Under **Holograms**, choose hair and facial hair separately. Both default to **None**. Preview the name, color, outfit and face, choose a narration voice, then select **Save changes**. The browser remembers the profile across lessons. **Reset to defaults** followed by **Save changes** restores Teacher with the sage shell, bow tie, round eyes and Coral voice.
 
-The voice setting applies to the next spoken sentence and to replays. Short acknowledgments use the original prerecorded clips. Editing the teacher leaves playback and microphone controls unchanged.
+The voice setting applies to the next spoken sentence and to replays. Short acknowledgments use the original prerecorded clips. Select **Preview voice** to hear a short AI-generated sample before saving. The first request for each voice uses the configured OpenAI API key and may incur speech charges. Completed samples are cached locally. Previewing temporarily mutes the lesson microphone and pauses narration. Stop the preview or change voices to return to the lesson audio.
 
 ## Voice
 

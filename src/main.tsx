@@ -791,7 +791,7 @@ function App() {
         )}
         <nav>
           <ThemePicker />
-          <TeacherCustomizer hasVoice={hasVoice} onSave={saveTeacher} />
+          <TeacherCustomizer hasVoice={hasVoice} onSave={saveTeacher} beginPreview={() => voice.current?.beginPreview()} />
           {active && !narrow && <>
             <button aria-label={floating ? "Dock chat" : "Float chat"}
               title={floating ? "Dock chat" : "Float chat over board"}
