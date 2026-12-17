@@ -204,7 +204,12 @@ try {
   await hair.selectOption("Sweep");
   await beard.selectOption("Beard");
   await editor.getByLabel("Name").fill("Nova");
-  await editor.getByLabel("Voice").selectOption("cedar");
+  const voicePicker = editor.getByLabel("Voice");
+  const labels = await voicePicker.locator("option").allTextContents();
+  assert.ok(labels.every(label => / · (Male|Female|Neutral)$/.test(label)));
+  assert.ok(labels.includes("Coral · Female") && labels.includes("Alloy · Neutral"));
+  await voicePicker.selectOption("cedar");
+  assert.equal(await voicePicker.locator("option:checked").textContent(), "Cedar · Male");
   for (const name of ["Sky", "Scarf", "Spark"])
     await editor.getByRole("radio",{name}).check();
   await editor.locator(".teacherPreview").getByText("Nova").waitFor();

@@ -99,7 +99,7 @@
 }
 .teacherFields {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(178px, 1fr);
   gap: 14px 12px;
 }
 .teacherFields > label, .teacherFields legend { font-weight: 600; }
@@ -179,6 +179,9 @@
   .teacherPreview { padding: 0 8px 8px; }
   .teacherPreview .teacherFigure { width: clamp(100px, 19dvh, 165px); }
   .teacherPreview bdi { font-size: 16px; }
+}
+@media (max-width: 360px) {
+  .teacherFields { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 620px) and (max-height: 670px) {
   .teacherEditor form { gap: 8px; padding-block: 8px; }

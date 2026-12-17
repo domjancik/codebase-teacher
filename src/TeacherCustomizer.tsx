@@ -9,6 +9,23 @@ import {
 } from "./teacher-preferences";
 import "./teacher-customizer.css";
 
+// Perceived sound of the English narration, independent of the teacher profile.
+const voiceSound: Record<SpeechVoice, "Female" | "Male" | "Neutral"> = {
+  alloy: "Neutral",
+  ash: "Male",
+  ballad: "Male",
+  cedar: "Male",
+  coral: "Female",
+  echo: "Male",
+  fable: "Male",
+  marin: "Female",
+  nova: "Female",
+  onyx: "Male",
+  sage: "Female",
+  shimmer: "Female",
+  verse: "Male",
+};
+
 type Props = { hasVoice: boolean; onSave: (profile: TeacherPreferences) => void };
 
 export function TeacherCustomizer(props: Props) {
@@ -63,10 +80,10 @@ function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) 
           <label>Voice
             <select value={draft.voice} aria-describedby="voiceHelp"
               onChange={e => setDraft({ ...draft, voice: e.target.value as SpeechVoice })}>
-              {speechVoices.map(v => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)}</option>)}
+              {speechVoices.map(v => <option key={v} value={v}>{v[0].toUpperCase() + v.slice(1)} · {voiceSound[v]}</option>)}
             </select>
           </label>
-          <small id="voiceHelp">{hasVoice
+          <small id="voiceHelp">Labels describe how the voice typically sounds in English. {hasVoice
             ? "AI voice for the next sentence and replays. Short acknowledgments are prerecorded."
             : "Voice is off. Set OPENAI_API_KEY on the server to enable AI narration."}</small>
           <fieldset>
