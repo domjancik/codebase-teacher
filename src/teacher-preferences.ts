@@ -9,17 +9,21 @@ export const palettes = {
   Slate: { shell: "#77879b", trim: "#42526a", ear: "#596c84", ink: "#1f2b40", glow: "#e9f2ff" },
 } as const;
 export const outfits = ["Bow tie", "Scarf", "Varsity"] as const;
+export const hairstyles = ["None", "Sweep", "Curls", "Spikes"] as const;
+export const facialStyles = ["None", "Mustache", "Goatee", "Beard"] as const;
 export const faces = ["Round", "Pixel", "Spark"] as const;
 export type TeacherPreferences = {
   name: string;
   voice: SpeechVoice;
   color: keyof typeof palettes;
   outfit: typeof outfits[number];
+  hair: typeof hairstyles[number];
+  facialHair: typeof facialStyles[number];
   face: typeof faces[number];
 };
 
 export const defaultTeacher: TeacherPreferences = {
-  name: "Teacher", voice: defaultVoice, color: "Sage", outfit: "Bow tie", face: "Round",
+  name: "Teacher", voice: defaultVoice, color: "Sage", outfit: "Bow tie", face: "Round", hair: "None", facialHair: "None",
 };
 export const nameLimit = 24;
 export const preferenceKey = "teacher.preferences.v1";
@@ -35,6 +39,8 @@ export function readTeacher(): TeacherPreferences {
       color: typeof stored.color === "string" && Object.hasOwn(palettes, stored.color)
         ? stored.color : defaultTeacher.color,
       outfit: outfits.includes(stored.outfit) ? stored.outfit : defaultTeacher.outfit,
+      hair: hairstyles.includes(stored.hair) ? stored.hair : defaultTeacher.hair,
+      facialHair: facialStyles.includes(stored.facialHair) ? stored.facialHair : defaultTeacher.facialHair,
       face: faces.includes(stored.face) ? stored.face : defaultTeacher.face,
     };
   } catch {

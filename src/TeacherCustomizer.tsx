@@ -4,7 +4,7 @@ import { Bot, Check, RotateCcw, X } from "lucide-react";
 import { speechVoices, type SpeechVoice } from "../shared/speech-voices";
 import { Teacher, TeacherProfile } from "./Teacher";
 import {
-  defaultTeacher, faces, nameLimit, outfits, palettes, type TeacherPreferences,
+  defaultTeacher, faces, hairstyles, facialStyles, nameLimit, outfits, palettes, type TeacherPreferences,
 } from "./teacher-preferences";
 import "./teacher-customizer.css";
 
@@ -104,6 +104,19 @@ function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) 
                 </label>
               ))}
             </div>
+          </fieldset>
+          <fieldset className="hologramFields">
+            <legend>Holograms</legend>
+            <label>Hair
+              <select value={draft.hair} onChange={e=>setDraft({...draft,hair:e.target.value as TeacherPreferences["hair"]})}>
+                {hairstyles.map(name=><option key={name}>{name}</option>)}
+              </select>
+            </label>
+            <label>Facial hair
+              <select value={draft.facialHair} onChange={e=>setDraft({...draft,facialHair:e.target.value as TeacherPreferences["facialHair"]})}>
+                {facialStyles.map(name=><option key={name}>{name}</option>)}
+              </select>
+            </label>
           </fieldset>
         </div>
         <footer>

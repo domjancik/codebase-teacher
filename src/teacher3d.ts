@@ -1,3 +1,4 @@
+import { Hologram } from "./hologram3d";
 // The 3D teacher. A procedural robot built from primitives (no model or image
 // assets, so the strict Content-Security-Policy holds) whose face is a 2D
 // canvas mapped onto its visor. Every state is a target pose; the render loop
@@ -298,6 +299,8 @@ export class TeacherScene {
   private trim = standard(0xa9c093);
   private ink = standard(0x254232, 0.45);
   private outfits = { "Bow tie": new Group(), Scarf: new Group(), Varsity: new Group() };
+  private hair = new Hologram();
+  private facialHair = new Hologram();
   private head = new Group();
   private antenna = new Group();
   private handL = new Group();
@@ -451,7 +454,7 @@ export class TeacherScene {
     bulb.position.y = 0.48;
     this.antenna.add(stem, bulb);
     this.antenna.position.y = 0.66;
-    this.head.add(skull, glass, faceMesh, this.antenna);
+    this.head.add(skull, glass, faceMesh, this.antenna, this.hair, this.facialHair);
     this.head.position.y = 0.46;
     this.bot.add(this.head);
 
@@ -544,6 +547,8 @@ export class TeacherScene {
 
   setAppearance(profile: TeacherPreferences) {
     this.profile = profile;
+    this.hair.setStyle(profile.hair);
+    this.facialHair.setStyle(profile.facialHair);
     const palette = palettes[profile.color];
     this.shell.color.set(palette.shell);
     this.trim.color.set(palette.trim);
@@ -763,6 +768,8 @@ export class TeacherScene {
     this.shadow.scale.setScalar(1 - height * 0.5);
     (this.shadow.material as MeshBasicMaterial).opacity = 1 - height * 1.4;
 
+    this.hair.tick(this.reducedMotion ? 0 : t);
+    this.facialHair.tick(this.reducedMotion ? 0 : t);
     this.drawFace(lookX, lookY, mouth, p);
     this.renderer.render(this.scene, this.camera);
     if (!this.canvas.dataset.ready) this.canvas.dataset.ready = "1";

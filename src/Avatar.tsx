@@ -1,3 +1,4 @@
+import { holograms } from "./holograms";
 import { useId } from "react";
 import { palettes, type TeacherPreferences } from "./teacher-preferences";
 
@@ -24,6 +25,14 @@ export function Avatar({
       focusable="false"
     >
       <defs>
+        <linearGradient id={id+"prism"} x2="1" y2="0.35">
+          <stop stopColor="#6040cf"/>
+          <stop offset=".5" stopColor="#009bbc"/>
+          <stop offset="1" stopColor="#8b50de"/>
+        </linearGradient>
+        <pattern id={id+"scan"} width="4" height="4" patternUnits="userSpaceOnUse">
+          <path d="M0 1H4" stroke="#abffff" strokeWidth="1.3"/>
+        </pattern>
         <linearGradient id={id + "avHead"} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor={classic ? "#eef4df" : shell} />
           <stop offset="1" stopColor={classic ? "#d6e3c0" : trim} />
@@ -101,6 +110,13 @@ export function Avatar({
           <path className="mouth flat" d="M89 123 h22" />
           <ellipse className="mouth talking" cx="100" cy="123" rx="13" ry="10" />
         </g>
+        {[profile.hair,profile.facialHair].flatMap(style=>holograms[style].map(([start,...segments],i)=>{
+          const d="M"+start.join(" ")+segments.map(s=>(s.length===2?"L":"C")+s.join(" ")).join("")+"Z";
+          return <g key={style+i} opacity=".89">
+            <path d={d} fill={`url(#${id}prism)`} stroke="#77faff" strokeWidth="1.6"/>
+            <path d={d} fill={`url(#${id}scan)`}/>
+          </g>;
+        }))}
         {profile.outfit === "Scarf" ? (
           <g fill="#c94d36">
             <path d="M72 159 H92 L84 190 H64Z" />
