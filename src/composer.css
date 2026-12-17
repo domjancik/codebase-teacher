@@ -38,7 +38,7 @@
 }
 .lessonActions .advance {
   margin-left: auto;
-  background: var(--deep);
+  background: var(--solid);
   color: white;
   border-color: transparent;
 }
@@ -46,16 +46,16 @@
   color: inherit;
 }
 .lessonActions button:hover:not(:disabled) {
-  background: #e0eadb;
-  border-color: #abc2a9;
+  background: light-dark(#e0eadb, var(--hover));
+  border-color: light-dark(#abc2a9, var(--edge));
 }
 .lessonActions .advance:hover:not(:disabled),
 .composeTools .send:hover:not(:disabled) {
   background: #356148;
 }
 .composer {
-  background: #fff;
-  border: 1px solid #ccd6cb;
+  background: var(--surface);
+  border: 1px solid light-dark(#ccd6cb, var(--line));
   border-radius: 18px;
   box-shadow:
     0 2px 5px #20372708,
@@ -81,7 +81,7 @@
   color: var(--ink);
 }
 .composer textarea::placeholder {
-  color: #667569;
+  color: light-dark(#667569, var(--soft));
 }
 .composeTools {
   gap: 4px;
@@ -110,13 +110,13 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--deep);
+  background: var(--solid);
   color: white;
   flex: none;
 }
 .composeTools .send:disabled {
-  background: #e7eee5;
-  color: #647969;
+  background: light-dark(#e7eee5, var(--tint));
+  color: light-dark(#647969, var(--soft));
   opacity: 1;
 }
 .composeTools .stopping svg {
@@ -176,7 +176,7 @@
 }
 .paceChoice {
   display: flex;
-  background: #e9eee6;
+  background: light-dark(#e9eee6, var(--tint));
   padding: 3px;
   border-radius: 11px;
 }
@@ -201,7 +201,7 @@
 }
 .paceChoice label:has(:checked) {
   font-weight: 600;
-  background: white;
+  background: var(--surface);
   box-shadow: 0 1px 4px #253e2b20;
   color: var(--deep);
 }
@@ -237,7 +237,7 @@
   border-radius: 50%;
 }
 .quickChecks input:checked {
-  background: var(--green);
+  background: var(--solid);
 }
 .quickChecks input:checked:before {
   transform: translateX(14px);
@@ -245,7 +245,7 @@
 .runnerChoice select {
   border-radius: 8px;
   padding: 7px 9px;
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--line);
   color: var(--soft);
 }

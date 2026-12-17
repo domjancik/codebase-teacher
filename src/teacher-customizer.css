@@ -3,7 +3,7 @@
   background: var(--tint);
   white-space: nowrap;
 }
-.top .customizeTeacher:hover:not(:disabled) { background: #dae7d1; }
+.top .customizeTeacher:hover:not(:disabled) { background: light-dark(#dae7d1, var(--hover)); }
 .top:not(:has(.lesson)) nav .customizeTeacher span { display: inline; }
 .top nav { flex: none; }
 .teacherName {
@@ -50,7 +50,7 @@
   box-shadow: 0 14px 64px #13281e38;
   overscroll-behavior: contain;
 }
-.teacherEditor::backdrop { background: #13281e73; }
+.teacherEditor::backdrop { background: light-dark(#13281e73, #0009); }
 .teacherEditor form {
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
@@ -78,7 +78,7 @@
   align-content: center;
   justify-items: center;
   grid-template-columns: minmax(0,1fr);
-  background-image: radial-gradient(ellipse, #fff9, #fff2);
+  background-image: radial-gradient(ellipse, light-dark(#fff9, #10171366), light-dark(#fff2, #101713cc));
   border-radius: 14px;
   padding: 10px;
 }
@@ -94,7 +94,7 @@
   text-align: center;
   overflow-wrap: anywhere;
   padding: 4px 12px;
-  background: #fff9;
+  background: light-dark(#fff9, #101713cc);
   border-radius: 12px;
 }
 .teacherFields {
@@ -108,10 +108,10 @@
   width: 100%;
   margin-top: 6px;
   height: 40px;
-  border: 1px solid #c5cebe;
+  border: 1px solid light-dark(#c5cebe, var(--line));
   border-radius: 8px;
   padding: 0 8px;
-  background: white;
+  background: var(--surface);
   font-weight: 400;
 }
 .teacherFields > small, .teacherFields fieldset { grid-column: 1 / -1; }
@@ -145,7 +145,7 @@
   height: 40px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: white;
+  background: var(--surface);
 }
 .teacherChoices label:hover span { border-color: var(--green); }
 .teacherChoices input:checked + span {

@@ -171,6 +171,20 @@ const emit = (type = "snapshot") =>
 try {
   await p.goto("http://127.0.0.1:49095");
   await p.getByTitle("Connect microphone").waitFor();
+  const theme = p.getByRole("combobox", {name:"Color theme"});
+  const canvasColor = () => p.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  assert.equal(await theme.inputValue(), "system");
+  await p.emulateMedia({colorScheme:"light"});
+  const light = await canvasColor();
+  await p.emulateMedia({colorScheme:"dark"});
+  const dark = await canvasColor();
+  assert.notEqual(light, dark);
+  assert.notEqual(await p.locator(".lesson").evaluate(el => getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
+  await theme.selectOption("light");
+  assert.equal(await canvasColor(), light);
+  await theme.selectOption("dark");
+  await p.emulateMedia({colorScheme:"light"});
+  assert.equal(await canvasColor(), dark);
   const customize = () => p.getByRole("button", {name:"Customize teacher"}).click();
   const editor = p.getByRole("dialog", {name:"Customize teacher"});
   const saveTeacher = () => editor.getByRole("button", {name:"Save changes"}).click();
@@ -561,6 +575,10 @@ try {
   assert.equal(await p.locator(".primaryMaterial .flowStop[aria-pressed=true] strong").innerText(),"Queue");
   await p.waitForFunction(()=>new URL(location.href).searchParams.get("at")==="pipeline:1:2");
   await p.reload();
+  assert.equal(await theme.inputValue(), "dark");
+  assert.equal(await canvasColor(), dark);
+  await theme.selectOption("system");
+  assert.equal(await canvasColor(), light);
   await p.locator(".material .mapNode[aria-pressed=true]").filter({hasText:"Stop"}).waitFor();
   assert.equal(await p.locator(".primaryMaterial .flowStop[aria-pressed=true] strong").innerText(),"Queue");
   await p.getByRole("button",{name:"Remove handler.test.ts"}).click();

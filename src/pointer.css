@@ -7,8 +7,8 @@
   max-width: 100%;
 }
 .boardBody .pointerToggle[aria-pressed="true"] {
-  background: #eaf1de;
-  color: #284634;
+  background: light-dark(#eaf1de, var(--tint));
+  color: light-dark(#284634, var(--soft));
 }
 .boardBody [data-teacher-pointer] {
   outline: 3px solid #b46d0b;
@@ -16,8 +16,8 @@
 }
 .boardBody button[data-teacher-pointer],
 .boardBody .source[data-teacher-pointer] header {
-  background: #ffe7a2;
-  color: #382807;
+  background: light-dark(#ffe7a2, #62490d);
+  color: light-dark(#382807, #fff3d5);
 }
 .boardBody .source pre [data-teacher-pointer="line"] {
   outline: none;

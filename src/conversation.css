@@ -26,7 +26,7 @@
   position: absolute;
   z-index: 3;
   background: var(--paper);
-  border: 1px solid #c8d2c3;
+  border: 1px solid light-dark(#c8d2c3, var(--line));
   box-shadow: 0 4px 16px #1f35291f;
 }
 .turnIndex {

@@ -43,7 +43,7 @@
   padding-top: 4px;
 }
 .lessonProgress button {
-  background: var(--deep);
+  background: var(--solid);
   color: white;
   border-radius: 8px;
   padding: 7px 11px;
@@ -90,14 +90,14 @@
   font-size: var(--fs-meta);
   border-radius: 6px;
   padding: 1px 6px;
-  background: var(--deep);
+  background: var(--solid);
   color: white;
 }
 .focusSummary strong span {
   margin-right: 3px;
 }
 .lessonProgress { position: relative; }
-.completionMedal { vertical-align: -3px; margin-right: 4px; color: #a56b13; }
+.completionMedal { vertical-align: -3px; margin-right: 4px; color: light-dark(#a56b13, var(--accent-ink)); }
 .completionSummary { line-height: 1.5; margin: 10px 0; }
 .celebration {
   position: absolute;

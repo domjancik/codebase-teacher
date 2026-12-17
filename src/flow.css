@@ -55,7 +55,7 @@
   gap: 7px;
   background: var(--paper);
   padding: 12px;
-  border: 1px solid #b7c7b5;
+  border: 1px solid light-dark(#b7c7b5, var(--edge));
   border-radius: 9px;
   font-size: 13px;
   line-height: 1.4;
@@ -71,18 +71,18 @@
   align-items: center;
   font: 600 12px/1.4 var(--mono, monospace);
   padding-bottom: 8px;
-  border-bottom: 1px dashed #abbfa8;
+  border-bottom: 1px dashed light-dark(#abbfa8, var(--edge));
   color: var(--accent-ink);
 }
 .flowOwner svg {
   flex: none;
 }
 .flowStop[aria-pressed="true"] .flowBoundary {
-  background: #eaf1e4;
+  background: light-dark(#eaf1e4, var(--tint));
   border-color: #729477;
 }
 .flowStop[data-teacher-pointer] .flowBoundary {
-  background: #fff4cf;
+  background: light-dark(#fff4cf, var(--accent-soft));
   border-color: #b46d0b;
 }
 @container (max-width: 640px) {
@@ -133,11 +133,11 @@
 .paceTools button {
   font-size: inherit;
   padding: 6px 9px;
-  border: 1px solid #cdd5c6;
+  border: 1px solid light-dark(#cdd5c6, var(--line));
   border-radius: 8px;
 }
 .paceTools button.advance {
-  background: var(--deep);
+  background: var(--solid);
   color: white;
   margin-left: auto;
 }
@@ -150,7 +150,7 @@
 .message.hasCheck .teacherReply > p:last-child {
   font-weight: 550;
   color: var(--deep);
-  border-top: 1px solid #dce5d6;
+  border-top: 1px solid light-dark(#dce5d6, var(--line));
   padding-top: 10px;
 }
 .boardScroll:has(.flowFrame) .subject {

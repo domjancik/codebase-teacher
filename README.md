@@ -16,6 +16,8 @@ Open **http://127.0.0.1:4317**. Development mode watches the client bundle and t
 
 The picker accepts a local Git checkout. Install an optional [knowledge pack](PACKS.md) for a curated repository list and guided tracks. An optional `teacher.config.local.json` sets defaults. Copy `teacher.config.example.json` and edit the fields you need. The local override, `.env`, lesson database, and blob cache are gitignored.
 
+Use **Color theme** in the header to switch between System (default), Light and Dark. The choice is saved in this browser. System follows changes to your device appearance.
+
 ## Pick a target
 
 1. Enter a local Git checkout, or choose a repository from the installed pack. Catalog discovery checks sibling clones by Git remote. Set `TEACHER_CHECKOUT_ROOT` to search another directory.

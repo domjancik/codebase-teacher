@@ -15,6 +15,9 @@ import { SaveConcept, type SelectionKey } from "./SaveConcept";
 import { TeacherReply } from "./TeacherReply";
 import {
   Activity,
+  Monitor,
+  Moon,
+  Sun,
   ArrowRight,
   BookOpen,
   Lightbulb,
@@ -98,6 +101,28 @@ function useNarrow() {
   }, []);
   return narrow;
 }
+function ThemePicker() {
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme ?? "system");
+  const Icon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
+  return (
+    <label className="themePicker" title={`Color theme · ${theme}`}>
+      <Icon size={16} aria-hidden />
+      <select aria-label="Color theme" value={theme} onChange={event => {
+        const next = event.currentTarget.value;
+        document.documentElement.dataset.theme = next;
+        setTheme(next);
+        try {
+          localStorage.setItem("teacher.theme", next);
+        } catch { /* Keep the selection for this page. */ }
+      }}>
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  );
+}
+
 function App() {
   const narrow = useNarrow();
   const [teacher, setTeacher] = useState(readTeacher);
@@ -765,6 +790,7 @@ function App() {
           </>
         )}
         <nav>
+          <ThemePicker />
           <TeacherCustomizer hasVoice={hasVoice} onSave={saveTeacher} />
           {active && !narrow && <>
             <button aria-label={floating ? "Dock chat" : "Float chat"}

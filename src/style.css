@@ -43,7 +43,14 @@
 
 /* Type system: six sizes with a 12px floor. Sans for the interface, serif for
    the teacher's own words, mono only for code, paths and commit hashes. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 :root {
+  color-scheme: light dark;
+  --surface: light-dark(#fff, #213029);
+  --solid: light-dark(#254232, #35694c);
+  --edge: light-dark(#b9c7ae, #506959);
+  --hover: light-dark(#dce7d1, #375641);
   --sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI",
     sans-serif;
   --voice: "Source Serif 4 Variable", "Iowan Old Style", Georgia, serif;
@@ -56,22 +63,22 @@
   --fs-title: 28px;
   --read-width: 54ch;
 
-  --bg: #f4f5ef;
-  --rail-bg: #fafbf7;
-  --paper: #fdfdf9;
-  --ink: #1f3529;
-  --soft: #3d5546;
-  --muted: #5a675d;
-  --line: #dcdfd5;
-  --green: #37684c;
-  --deep: #254232;
-  --tint: #e8efe0;
-  --accent: #b8791f;
-  --accent-ink: #7d500f;
-  --accent-soft: #f6ead2;
-  --code: #1b2c23;
+  --bg: light-dark(#f4f5ef, #101713);
+  --rail-bg: light-dark(#fafbf7, #141e19);
+  --paper: light-dark(#fdfdf9, #1b2721);
+  --ink: light-dark(#1f3529, #edf4ec);
+  --soft: light-dark(#3d5546, #c8d9cd);
+  --muted: light-dark(#5a675d, #a8bbad);
+  --line: light-dark(#dcdfd5, #394b40);
+  --green: light-dark(#37684c, #9bdbac);
+  --deep: light-dark(#254232, #c2edcc);
+  --tint: light-dark(#e8efe0, #2b4435);
+  --accent: light-dark(#b8791f, #efb65e);
+  --accent-ink: light-dark(#7d500f, #ffd591);
+  --accent-soft: light-dark(#f6ead2, #49371f);
+  --code: light-dark(#1b2c23, #0c140f);
   --code-ink: #dfe8d9;
-  --danger: #8c342b;
+  --danger: light-dark(#8c342b, #ffa99c);
 
   font-family: var(--sans);
   font-size: var(--fs-ui);
@@ -150,7 +157,7 @@ button.outline,
 .playbar button,
 .evidence button,
 .message > button:not(.editReply) {
-  background: #fff;
+  background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 button.outline:hover:not(:disabled),
@@ -160,7 +167,7 @@ button.outline:hover:not(:disabled),
   background: var(--tint);
 }
 button.primary {
-  background: var(--deep);
+  background: var(--solid);
   color: #fff;
   font-weight: 600;
   padding: 10px 18px;
@@ -211,7 +218,7 @@ button.primary:hover:not(:disabled) {
   color: var(--ink);
 }
 .lesson:hover:not(:disabled) {
-  background: #dce7d1;
+  background: var(--hover);
 }
 .lesson b {
   font-weight: 650;
@@ -236,6 +243,23 @@ button.primary:hover:not(:disabled) {
 .modeTag {
   color: var(--muted);
   white-space: nowrap;
+}
+.themePicker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  border-radius: 7px;
+  color: var(--soft);
+}
+.themePicker:hover { background: var(--tint); }
+.themePicker:focus-within { outline: 2px solid var(--green); }
+.themePicker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
 }
 nav {
   display: flex;
@@ -264,7 +288,7 @@ nav {
   touch-action: none;
 }
 .divider:hover {
-  background: #c3cdb9;
+  background: light-dark(#c3cdb9, var(--edge));
 }
 .mobiletabs,
 .strip {
@@ -420,7 +444,7 @@ nav {
   flex-wrap: wrap;
   gap: 6px;
 }
-input::placeholder { color: #77837a; }
+input::placeholder { color: light-dark(#77837a, var(--muted)); }
 .voiceTools {
   display: flex;
   align-items: center;
@@ -455,7 +479,7 @@ input::placeholder { color: #77837a; }
   min-height: 0;
   overflow: auto;
   background-color: var(--bg);
-  background-image: radial-gradient(#d7dcd0 0.8px, transparent 0.85px);
+  background-image: radial-gradient(light-dark(#d7dcd0, #35473c) 0.8px, transparent 0.85px);
   background-size: 16px 16px;
 }
 .board.presented .boardScroll {
@@ -508,7 +532,7 @@ input::placeholder { color: #77837a; }
   font-size: var(--fs-meta);
   padding: 2px 9px;
   border-radius: 999px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   color: var(--soft);
   overflow-wrap: anywhere;
@@ -526,10 +550,10 @@ input::placeholder { color: #77837a; }
 }
 .boardNav select,
 .scenario select {
-  border: 1px solid #cdd4c7;
+  border: 1px solid light-dark(#cdd4c7, var(--line));
   border-radius: 8px;
   padding: 8px 12px;
-  background: #fff;
+  background: var(--surface);
   font-size: var(--fs-ui);
   min-width: 0;
 }
@@ -539,7 +563,7 @@ input::placeholder { color: #77837a; }
 }
 .scene {
   background: var(--paper);
-  border: 1px solid #cfd6c9;
+  border: 1px solid light-dark(#cfd6c9, var(--line));
   border-radius: 14px;
   padding: 22px 24px;
   overflow: hidden;
@@ -649,8 +673,8 @@ input::placeholder { color: #77837a; }
   border-radius: 10px;
   overflow: hidden;
   margin-top: 12px;
-  border: 1px solid #cfd6c9;
-  background: #fff;
+  border: 1px solid light-dark(#cfd6c9, var(--line));
+  background: var(--surface);
 }
 .source header,
 .source > a {
@@ -761,8 +785,8 @@ input::placeholder { color: #77837a; }
   min-width: 220px;
   max-width: 560px;
   margin: 0 0 66px -14px;
-  background: #fff;
-  border: 1px solid #c9d3c1;
+  background: var(--surface);
+  border: 1px solid light-dark(#c9d3c1, var(--line));
   border-radius: 18px 18px 18px 5px;
   padding: 10px 16px 14px;
   box-shadow: 0 10px 28px #1f352920;
@@ -833,8 +857,8 @@ input::placeholder { color: #77837a; }
   height: 104px;
 }
 .presenter.min .status {
-  background: #fff;
-  border: 1px solid #c9d3c1;
+  background: var(--surface);
+  border: 1px solid light-dark(#c9d3c1, var(--line));
   border-radius: 999px;
   padding: 5px 11px;
   box-shadow: 0 4px 12px #1f352918;
@@ -842,7 +866,7 @@ input::placeholder { color: #77837a; }
 /* Captions outside the bubble: narrow screens and a minimised teacher. */
 .captionBar {
   flex: none;
-  background: var(--deep);
+  background: var(--solid);
   color: #fff;
   padding: 10px 18px;
   font-family: var(--voice);
@@ -868,7 +892,7 @@ input::placeholder { color: #77837a; }
 .host {
   min-height: 0;
   overflow: auto;
-  background: var(--deep);
+  background: light-dark(#254232, #192f24);
   color: #fff;
   padding: 18px 34px 28px;
   display: flex;
@@ -969,10 +993,10 @@ input::placeholder { color: #77837a; }
 .modal textarea {
   width: 100%;
   min-width: 0;
-  border: 1px solid #cdd4c7;
+  border: 1px solid light-dark(#cdd4c7, var(--line));
   border-radius: 8px;
   padding: 9px 12px;
-  background: #fff;
+  background: var(--surface);
   font-family: var(--mono);
   font-size: var(--fs-ui);
   font-weight: 400;
@@ -985,10 +1009,10 @@ input::placeholder { color: #77837a; }
   appearance: none;
   -webkit-appearance: none;
   width: 100%;
-  border: 1px solid #b9c7ae;
+  border: 1px solid var(--edge);
   border-radius: 9px;
   padding: 10px 40px 10px 14px;
-  background: #fff;
+  background: var(--surface);
   font-size: var(--fs-read);
   font-weight: 650;
   color: var(--ink);
@@ -1019,7 +1043,7 @@ input::placeholder { color: #77837a; }
 .seg {
   display: inline-flex;
   align-self: flex-start;
-  background: #e7ebe1;
+  background: light-dark(#e7ebe1, var(--tint));
   border-radius: 9px;
   padding: 3px;
   gap: 2px;
@@ -1029,7 +1053,7 @@ input::placeholder { color: #77837a; }
   padding: 7px 13px;
 }
 .seg .on {
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font-weight: 650;
   box-shadow: 0 1px 2px #1f352920;
@@ -1102,7 +1126,7 @@ input::placeholder { color: #77837a; }
   display: flex;
   gap: 24px;
   align-items: flex-start;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 14px 18px;
@@ -1136,7 +1160,7 @@ input::placeholder { color: #77837a; }
 }
 .modes {
   display: inline-flex;
-  background: #e7ebe1;
+  background: light-dark(#e7ebe1, var(--tint));
   border-radius: 11px;
   padding: 3px;
   gap: 2px;
@@ -1163,7 +1187,7 @@ input::placeholder { color: #77837a; }
   color: var(--muted);
 }
 .modes .on {
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 1px 2px #1f352920;
 }
 .pick {
@@ -1200,8 +1224,8 @@ input::placeholder { color: #77837a; }
   bottom: 22px;
   left: 50%;
   transform: translateX(-50%);
-  background: #fff6ee;
-  border: 1px solid #d4aaa0;
+  background: light-dark(#fff6ee, #482521);
+  border: 1px solid light-dark(#d4aaa0, #91534d);
   padding: 9px 12px 9px 14px;
   display: flex;
   align-items: center;
@@ -1216,7 +1240,7 @@ input::placeholder { color: #77837a; }
 .backdrop {
   position: fixed;
   inset: 0;
-  background: #1f352955;
+  background: light-dark(#1f352955, #0009);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -1224,7 +1248,7 @@ input::placeholder { color: #77837a; }
 }
 .modal {
   background: var(--paper);
-  border: 1px solid #cfd6c9;
+  border: 1px solid light-dark(#cfd6c9, var(--line));
   border-radius: 14px;
   box-shadow: 0 18px 48px #1f352930;
   padding: 22px;
@@ -1279,7 +1303,7 @@ input::placeholder { color: #77837a; }
   padding: 10px 12px;
   margin-bottom: 6px;
   box-shadow: inset 0 0 0 1px var(--line);
-  background: #fff;
+  background: var(--surface);
 }
 .historyText {
   display: flex;
@@ -1554,7 +1578,7 @@ input::placeholder { color: #77837a; }
 }
 .termPopup .closeMeaning { float: right; font-size: 20px; padding: 0 6px }
 button.saveConcept {
-  background: var(--deep);
+  background: var(--solid);
   color: white;
   padding: 10px 14px;
   border-radius: 9px;
@@ -1696,7 +1720,7 @@ a.repoLink:hover, a.repoLink:focus-visible {
 .startAudio {
   display: flex;
   padding: 3px;
-  background: #e7ebe1;
+  background: light-dark(#e7ebe1, var(--tint));
   border-radius: 11px;
 }
 .startAudio button {
@@ -1707,7 +1731,7 @@ a.repoLink:hover, a.repoLink:focus-visible {
   border-radius: 8px;
 }
 .startAudio [aria-pressed=true] {
-  background: white;
+  background: var(--surface);
   color: var(--deep);
   box-shadow: 0 1px 3px #20342521;
   font-weight: 600;
@@ -1716,4 +1740,10 @@ a.repoLink:hover, a.repoLink:focus-visible {
   .lessonLaunch, .startAudio { width: 100%; }
   .startAudio button { flex: 1 0 auto; padding: 8px 4px; }
   .lessonLaunch .primary { width: 100%; justify-content: center; }
+}
+
+@media (max-width: 380px) {
+  .top { gap: 5px; padding-inline: 6px; }
+  .top nav button { padding-inline: 6px; }
+  .lesson { padding-inline: 6px; }
 }
