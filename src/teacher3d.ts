@@ -15,6 +15,7 @@ import {
   DoubleSide,
   Group,
   HemisphereLight,
+  MathUtils,
   Mesh,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
@@ -129,7 +130,6 @@ const POSES: Record<TeacherState, Partial<Pose>> = {
     lz: 0.7,
     rx: 0.6,
     ry: 0.12,
-    rz: 0.86,
     lookY: -0.2,
     smile: 0.15,
     brow: 0.25,
@@ -673,7 +673,9 @@ export class TeacherScene {
       lz = p.lz,
       rx = p.rx,
       ry = p.ry + Math.sin(t * 1.7 + 1.4) * 0.03,
-      rz = p.rz,
+      // A tilted page reaches z ≈ 1.12. Leave room for the mitt (0.18)
+      // behind the lens, including while entering and leaving the scan.
+      rz = MathUtils.lerp(p.rz, 1.36, MathUtils.smoothstep(p.mag, 0, 0.5)),
       handRoll = 0,
       glow = p.glow;
     yaw += this.gaze.x * 0.28 * p.follow;
@@ -742,7 +744,11 @@ export class TeacherScene {
     this.finger.scale.setScalar(Math.max(0.001, p.finger));
     this.magnifier.scale.setScalar(Math.max(0.001, p.mag));
 
+    // Only unfold the pages once the magnifier has cleared their orbit.
+    const pageScale = MathUtils.smoothstep(p.docs, 0.5, 1);
     this.docs.forEach((doc, i) => {
+      doc.visible = pageScale > 0;
+      if (!doc.visible) return;
       const a = t * 0.9 + (i * Math.PI) / 2;
       doc.position.set(
         Math.cos(a) * 1.32,
@@ -750,7 +756,7 @@ export class TeacherScene {
         Math.sin(a) * 1.0,
       );
       doc.rotation.set(Math.sin(t + i) * 0.2, -a + Math.PI / 2, Math.sin(t * 1.3 + i) * 0.15);
-      doc.scale.setScalar(Math.max(0.001, p.docs));
+      doc.scale.setScalar(pageScale);
     });
     this.sparks.forEach((spark, i) => {
       const a = t * 3.2 + (i * Math.PI * 2) / this.sparks.length,
