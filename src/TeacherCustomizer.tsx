@@ -1,4 +1,4 @@
-import { eyewear, type Eyewear } from "./eyewear";
+import { eyewear, frameColors, type FrameColor, type Eyewear } from "./eyewear";
 import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bot, Check, RotateCcw, X } from "lucide-react";
@@ -27,6 +27,7 @@ export function TeacherCustomizer(props: Props) {
 function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) {
   const profile = useContext(TeacherProfile);
   const [draft, setDraft] = useState(profile);
+  const [previewFrames, setPreviewFrames] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current!;
@@ -49,7 +50,7 @@ function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) 
           </button>
         </header>
         <div className="teacherPreview" style={{ backgroundColor: palette.shell }}>
-          <TeacherProfile.Provider value={draft}>
+          <TeacherProfile.Provider value={previewFrames && draft.eyewear === "Auto" ? {...draft, eyewear:"Round gold"} : draft}>
             <Teacher state="ready" />
           </TeacherProfile.Provider>
           <bdi>{draft.name.trim() || defaultTeacher.name}</bdi>
@@ -110,10 +111,26 @@ function Editor({ hasVoice, onSave, onClose }: Props & { onClose: () => void }) 
             <select aria-label="Eyewear" value={draft.eyewear}
               onChange={e=>setDraft({...draft,eyewear:e.target.value as Eyewear})}>
               {eyewear.map(style=><option key={style} value={style}>
-                {style === "Auto" ? "Auto · while searching" : style}
+                {style === "Auto" ? "Auto · while searching" : style === "Round gold" ? "Round" : style}
               </option>)}
             </select>
           </label>
+          {draft.eyewear !== "None" && (
+            <fieldset onFocus={() => setPreviewFrames(true)} onBlur={() => setPreviewFrames(false)}>
+              <legend>Frame color <small>{draft.frameColor}</small></legend>
+              <div className="teacherChoices swatches">
+                {(Object.keys(frameColors) as FrameColor[]).map(color => (
+                  <label key={color} title={color === "Original" ? "Use the frame’s original color" : color}>
+                    <input type="radio" name="frameColor" aria-label={color + " frames"} value={color}
+                      checked={draft.frameColor === color} onChange={() => setDraft({...draft, frameColor:color})} />
+                    <span style={{background:frameColors[color] || "conic-gradient(#ffc358,#82eaff,#ff91ca,#c6a5ff,#ffc358)"}}>
+                      {draft.frameColor === color && <Check size={17} color="#1f3529"/>}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <fieldset className="hologramFields">
             <legend>Holograms</legend>
             <label>Hair

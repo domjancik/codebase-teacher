@@ -1,4 +1,4 @@
-import { eyewear, type Eyewear } from "./eyewear";
+import { eyewear, frameColors, type FrameColor, type Eyewear } from "./eyewear";
 import { defaultVoice, speechVoices, type SpeechVoice } from "../shared/speech-voices";
 
 export const palettes = {
@@ -20,12 +20,13 @@ export type TeacherPreferences = {
   outfit: typeof outfits[number];
   hair: typeof hairstyles[number];
   eyewear: Eyewear;
+  frameColor: FrameColor;
   facialHair: typeof facialStyles[number];
   face: typeof faces[number];
 };
 
 export const defaultTeacher: TeacherPreferences = {
-  name: "Teacher", voice: defaultVoice, color: "Sage", outfit: "Bow tie", face: "Round", eyewear: "Auto", hair: "None", facialHair: "None",
+  name: "Teacher", voice: defaultVoice, color: "Sage", outfit: "Bow tie", face: "Round", eyewear: "Auto", frameColor: "Original", hair: "None", facialHair: "None",
 };
 export const nameLimit = 24;
 export const preferenceKey = "teacher.preferences.v1";
@@ -41,6 +42,8 @@ export function readTeacher(): TeacherPreferences {
       color: typeof stored.color === "string" && Object.hasOwn(palettes, stored.color)
         ? stored.color : defaultTeacher.color,
       outfit: outfits.includes(stored.outfit) ? stored.outfit : defaultTeacher.outfit,
+      frameColor: typeof stored.frameColor === "string" && Object.hasOwn(frameColors, stored.frameColor)
+        ? stored.frameColor : defaultTeacher.frameColor,
       eyewear: eyewear.includes(stored.eyewear) ? stored.eyewear : defaultTeacher.eyewear,
       hair: hairstyles.includes(stored.hair) ? stored.hair : defaultTeacher.hair,
       facialHair: facialStyles.includes(stored.facialHair) ? stored.facialHair : defaultTeacher.facialHair,

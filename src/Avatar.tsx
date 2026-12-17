@@ -15,7 +15,7 @@ export function Avatar({
 }) {
   const id = useId();
   const { shell, trim, ink, ear } = palettes[profile.color];
-  const frames = frameFor(profile.eyewear);
+  const frames = frameFor(profile.eyewear, profile.frameColor);
   const classic = profile.color === "Sage";
   return (
     <svg

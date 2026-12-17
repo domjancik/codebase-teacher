@@ -548,8 +548,8 @@ export class TeacherScene {
   }
 
   setAppearance(profile: TeacherPreferences) {
-    if (!this.glasses || this.profile.eyewear !== profile.eyewear) {
-      const frame = frameFor(profile.eyewear);
+    if (!this.glasses || this.profile.eyewear !== profile.eyewear || this.profile.frameColor !== profile.frameColor) {
+      const frame = frameFor(profile.eyewear, profile.frameColor);
       this.glasses = frame && {...frame, lens:new Path2D(frame.lens), detail:new Path2D(frame.detail)};
     }
     this.profile = profile;

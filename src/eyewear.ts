@@ -5,6 +5,11 @@ export const frames = {
     lens: "M-30 0a74 74 0 1 1-148 0a74 74 0 1 1 148 0Z",
     detail: "M-178 -8H-205 M-30 -6Q-14 -18 0 -18",
   },
+  "Browline": {
+    color: "#ffb68a", tint: "#ffad6018",
+    lens: "M-189 -44Q-189 -62 -162 -63L-66 -63Q-22 -63 -24 -31L-31 9C-36 52 -64 74 -106 74C-153 74 -179 45 -185 3Z",
+    detail: "M-202 -46L-188 -46Q-188 -56 -161 -56H-67Q-31 -56 -28 -33L-26 -21Q-16 -33 0 -33",
+  },
   "Square": {
     color: "#82eaff", tint: "#45bfff25",
     lens: "M-188 -39Q-188 -62 -165 -62H-46Q-22 -62 -22 -39V37Q-22 62 -46 62H-165Q-188 62 -188 37Z",
@@ -24,7 +29,14 @@ export const frames = {
 export const eyewear = ["Auto", "None", ...Object.keys(frames) as (keyof typeof frames)[]] as const;
 export type Eyewear = typeof eyewear[number];
 
-export function frameFor(style: Eyewear) {
+export const frameColors = {
+  Original: "", Gold: "#ffc358", Ice: "#82eaff", Pink: "#ff91ca",
+  Violet: "#c6a5ff", Mint: "#69ffc5", Pearl: "#f7fafc",
+} as const;
+export type FrameColor = keyof typeof frameColors;
+
+export function frameFor(style: Eyewear, color: FrameColor) {
   if (style === "None") return;
-  return frames[style === "Auto" ? "Round gold" : style];
+  const frame = frames[style === "Auto" ? "Round gold" : style];
+  return { ...frame, color: frameColors[color] || frame.color };
 }
