@@ -10,7 +10,7 @@ export const palettes = {
   Slate: { shell: "#77879b", trim: "#42526a", ear: "#596c84", ink: "#1f2b40", glow: "#e9f2ff" },
 } as const;
 export const outfits = ["Bow tie", "Scarf", "Varsity"] as const;
-export const hairstyles = ["None", "Sweep", "Curls", "Spikes"] as const;
+export const hairstyles = ["None", "Sweep", "Curls", "Spikes", "Bob", "Long waves", "Space buns", "Side ponytail", "Braids"] as const;
 export const facialStyles = ["None", "Mustache", "Goatee", "Beard"] as const;
 export const faces = ["Round", "Pixel", "Spark"] as const;
 export type TeacherPreferences = {

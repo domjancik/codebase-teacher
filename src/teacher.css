@@ -18,6 +18,13 @@
 .avatar {
   overflow: visible;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .avatar .holoRibbon { animation: holoDrift 8s linear infinite; }
+}
+@keyframes holoDrift {
+  from { transform: translateX(-54px) skewX(-12deg); }
+  to { transform: translateX(240px) skewX(-12deg); }
+}
 .avatar .halo {
   opacity: 0;
   transform-origin: 100px 106px;

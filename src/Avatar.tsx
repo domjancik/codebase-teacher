@@ -32,6 +32,11 @@ export function Avatar({
           <stop offset=".5" stopColor="#009bbc"/>
           <stop offset="1" stopColor="#8b50de"/>
         </linearGradient>
+        <linearGradient id={id+"glint"} x1="0" x2="1" y1="0" y2=".14">
+          <stop stopColor="#baffff" stopOpacity="0"/>
+          <stop offset=".5" stopColor="#baffff" stopOpacity=".54"/>
+          <stop offset="1" stopColor="#baffff" stopOpacity="0"/>
+        </linearGradient>
         <pattern id={id+"scan"} width="4" height="4" patternUnits="userSpaceOnUse">
           <path d="M0 1H4" stroke="#abffff" strokeWidth="1.3"/>
         </pattern>
@@ -123,9 +128,14 @@ export function Avatar({
         )}
         {[profile.hair,profile.facialHair].flatMap(style=>holograms[style].map(([start,...segments],i)=>{
           const d="M"+start.join(" ")+segments.map(s=>(s.length===2?"L":"C")+s.join(" ")).join("")+"Z";
+          const clip = id+style.replaceAll(" ", "")+i;
           return <g key={style+i} opacity=".89">
             <path d={d} fill={`url(#${id}prism)`} stroke="#77faff" strokeWidth="1.6"/>
             <path d={d} fill={`url(#${id}scan)`}/>
+            <clipPath id={clip}><path d={d}/></clipPath>
+            <g clipPath={`url(#${clip})`}>
+              <rect className="holoRibbon" width="54" height="200" fill={`url(#${id}glint)`}/>
+            </g>
           </g>;
         }))}
         {profile.outfit === "Scarf" ? (

@@ -203,7 +203,11 @@ try {
   assert.ok(await mint.isChecked());
   await eyewear.selectOption("Browline");
   assert.ok(await mint.isChecked());
-  await hair.selectOption("Sweep");
+  for (const style of ["Bob", "Long waves", "Space buns", "Side ponytail", "Braids"]) {
+    await hair.selectOption(style);
+    assert.equal(await hair.inputValue(), style);
+  }
+  await hair.selectOption("Long waves");
   await beard.selectOption("Beard");
   await editor.getByLabel("Name").fill("Nova");
   const voicePicker = editor.getByLabel("Voice");
@@ -233,7 +237,7 @@ try {
   await customize();
   assert.equal(await eyewear.inputValue(),"Browline");
   assert.ok(await mint.isChecked());
-  assert.equal(await hair.inputValue(),"Sweep");
+  assert.equal(await hair.inputValue(),"Long waves");
   assert.equal(await beard.inputValue(),"Beard");
   await editor.getByText("Reset to defaults").click();
   assert.equal(await eyewear.inputValue(),"Auto");
@@ -825,7 +829,7 @@ try {
   assert.equal(await p.evaluate(()=>window.media[0]===window.media[1]), true);
   assert.equal(await eyewear.inputValue(),"Browline");
   assert.ok(await mint.isChecked());
-  assert.equal(await hair.inputValue(),"Sweep");
+  assert.equal(await hair.inputValue(),"Long waves");
   assert.equal(await beard.inputValue(),"Beard");
   await editor.getByText("Reset to defaults").click();
   assert.equal(await eyewear.inputValue(),"Auto");
