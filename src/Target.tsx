@@ -11,7 +11,7 @@ import {
   MessageCircle,
   Waypoints,
 } from "lucide-react";
-import { request } from "./api";
+import { HttpError, request } from "./api";
 import type {
   CatalogRepository,
   LearningTrack,
@@ -202,7 +202,7 @@ export function Target({
             } catch { /* The voice session can retry after pinning. */ }
           }
           try {
-            const lesson = await request<Lesson>("lessons", {
+            const payload = {
               target: {
                 checkoutPath: repo ? repo.checkoutPath : checkout,
                 pr: rev === "pr" && pr.trim() ? selectedPR?.url ?? pr.trim() : null,
@@ -221,7 +221,15 @@ export function Target({
               mode,
               provider,
               audience,
-            });
+            };
+            let lesson: Lesson;
+            try {
+              lesson = await request<Lesson>("lessons", payload);
+            } catch (error) {
+              if (!(error instanceof HttpError && error.status === 409 && error.fetchApproval)) throw error;
+              if (!form.isConnected || !window.confirm(error.message)) return;
+              lesson = await request<Lesson>("lessons", { ...payload, fetchApproval: error.fetchApproval });
+            }
             if (!form.isConnected) return;
             try { localStorage.setItem("teacher.startAudio", audio === "listen" ? "listen" : "text"); }
             catch { /* Preference storage is optional. */ }
@@ -377,7 +385,7 @@ export function Target({
             <p className="pullPlan"><strong>Pull request walkthrough</strong> · Scope of the change → Changed behavior → Tests and remaining risks</p>
             {selectedPR && <p className="pullPlan" role="status">
               <strong>#{selectedPR.number} · {selectedPR.title}</strong>
-              {!!selectedPR.missing.length && !refs && <span> · Fetch missing commits locally or supply explicit refs. Missing {selectedPR.missing.map(id=>id.slice(0,10)).join(", ")}.</span>}
+              {!!selectedPR.missing.length && !refs && <span> · Starting the lesson will ask before fetching missing commits from a matching GitHub remote. Missing {selectedPR.missing.map(id=>id.slice(0,10)).join(", ")}.</span>}
             </p>}
             {!refs && <PullRequests key={repoId} checkout={repo?.checkoutPath ?? checkout.trim()} value={pr}
               select={item=>{pickPR(item);setPR(String(item.number));setError("")}}/>}

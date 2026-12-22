@@ -793,8 +793,12 @@ try {
       url:"https://github.com/test/demo-mono/pull/"+number}]});
   });
   let prSubmission;
+  const fetchRequests = [];
+  const approval = "a".repeat(64);
   await p.route("**/api/lessons",r=>{
     prSubmission=r.request().postDataJSON();
+    fetchRequests.push(prSubmission.fetchApproval);
+    if (!prSubmission.fetchApproval) return r.fulfill({status:409,json:{error:"Fetch missing commits?",fetchApproval:approval}});
     return r.fulfill({status:400,json:{error:"Captured selection"}});
   });
   await p.goto("http://127.0.0.1:49095/?setup=1&repo=demo-mono&revision=pr&track=deployment-model");
@@ -802,10 +806,16 @@ try {
   await p.getByRole("button",{name:"Recently merged"}).click();
   await p.getByRole("button",{name:/Merged change/}).click();
   assert.equal(new URL(p.url()).searchParams.get("pr"),"23");
+  p.once("dialog", dialog=>dialog.dismiss());
+  await p.getByRole("button",{name:"Start lesson"}).click();
+  await p.waitForFunction(()=>document.querySelector(".picker .primary")?.disabled===false);
+  assert.deepEqual(fetchRequests,[undefined]);
+  p.once("dialog", dialog=>dialog.accept());
   await p.getByRole("button",{name:"Start lesson"}).click();
   await p.getByText("Captured selection").waitFor();
   assert.equal(prSubmission.target.pr,"https://github.com/test/demo-mono/pull/23");
   assert.equal(prSubmission.track,undefined);
+  assert.deepEqual(fetchRequests,[undefined,undefined,approval]);
   await p.reload();
   await p.getByPlaceholder("PR URL or number").waitFor();
   assert.equal(await p.getByPlaceholder("PR URL or number").inputValue(),"23");

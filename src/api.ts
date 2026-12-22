@@ -1,5 +1,5 @@
 export class HttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly fetchApproval?: string) {
     super(message);
   }
   get retryable() {
@@ -23,7 +23,7 @@ export async function request<T = any>(
   );
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
-    throw new HttpError(r.status, e.error || "Request failed.");
+    throw new HttpError(r.status, e.error || "Request failed.", e.fetchApproval);
   }
   return r.json();
 }

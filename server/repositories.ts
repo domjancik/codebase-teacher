@@ -11,7 +11,7 @@ import * as git from "./git";
 import { pullSuggestions } from "./pull-requests";
 
 export interface RepositorySource {
-  pin(input: TargetInput, mode: Mode, audience: string): Promise<LessonTarget>;
+  pin(input: TargetInput, mode: Mode, audience: string, fetchApproval?: string): Promise<LessonTarget>;
   authorize(
     targets: readonly LessonTarget[],
     signal?: AbortSignal,
@@ -43,8 +43,8 @@ export interface RepositorySource {
 
 export function localRepositories(owner: Principal): RepositorySource {
   return {
-    async pin(input, mode, audience) {
-      return bindLocalTarget(owner, await git.pin(input, mode, audience));
+    async pin(input, mode, audience, fetchApproval) {
+      return bindLocalTarget(owner, await git.pin(input, mode, audience, undefined, fetchApproval));
     },
     async authorize(targets, signal) {
       signal?.throwIfAborted();

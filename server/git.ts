@@ -1,3 +1,4 @@
+import { ensurePRCommits } from "./pr-fetch";
 import { course as courseFor, pack, repositories, remote } from "./pack";
 import { foundations } from "./foundations";
 import { realpath, access } from "node:fs/promises";
@@ -74,6 +75,7 @@ export async function pin(
         { timeout: 20000 },
       ),
     ),
+  fetchApproval?: string,
 ): Promise<LessonTarget> {
   if (!input.checkoutPath) throw Error("Choose a local Git checkout.");
   let cwd: string;
@@ -152,6 +154,10 @@ export async function pin(
       )
         throw Error("PR repository does not match the checkout or its fork.");
       if (typeof meta.title === "string") prTitle = meta.title;
+      const remote = remotes.find(r => r.id === targetRepo);
+      if (remote && targetRepo.startsWith("github.com/") && !base && !head) {
+        await ensurePRCommits(cwd, remote.name, targetRepo, num, meta.base.sha, meta.head.sha, fetchApproval);
+      }
       base = base || meta.base.sha;
       head = head || meta.head.sha;
     }

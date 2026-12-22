@@ -129,9 +129,10 @@ export async function newLesson(
   provider: Provider,
   audience: string,
   selection?: TrackSelection,
+  fetchApproval?: string,
 ) {
   const started = Date.now(),
-    target = await pin(input, mode, audience);
+    target = await pin(input, mode, audience, fetchApproval);
   if (selection) await applyTrack(target, selection);
   else if (target.pr) {
     target.track = {

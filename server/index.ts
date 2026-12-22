@@ -1,3 +1,4 @@
+import { FetchRequired } from "./pr-fetch";
 import { requireOwner } from "./identity";
 import { defaultVoice, speechVoices } from "../shared/speech-voices";
 import { links, pack } from "./pack";
@@ -115,6 +116,7 @@ app.post("/api/lessons", async (req, res) => {
   const v = z
     .object({
       target: targetInput,
+      fetchApproval: z.string().regex(/^[a-f0-9]{64}$/).optional(),
       track: z
         .object({ repositoryId: z.string(), trackId: z.string() })
         .strict()
@@ -124,7 +126,7 @@ app.post("/api/lessons", async (req, res) => {
       audience: z.string().max(200).default("Developer"),
     })
     .parse(req.body);
-  const l = await newLesson(v.target, v.mode, v.provider, v.audience, v.track);
+  const l = await newLesson(v.target, v.mode, v.provider, v.audience, v.track, v.fetchApproval);
   startTurn(l.id, "", v.mode === "Explain" ? "explain" : "prepare");
   res.status(201).json(publicState(load(l.id)));
 });
@@ -389,6 +391,10 @@ app.use(
     _next: express.NextFunction,
   ) => {
     if (res.headersSent || res.destroyed) return;
+    if (err instanceof FetchRequired) {
+      res.status(409).json({error: err.message, fetchApproval: err.approval});
+      return;
+    }
     res.status(400).json({
       error:
         err instanceof z.ZodError
