@@ -84,7 +84,7 @@ export function Source({
         ) : (
           <Code2 size={15} />
         )}
-        <b>{e.path}</b>
+        <b>{e.repository && e.repository.split("/").at(-1)+" · "}{e.path}</b>
         {e.kind === "diff" && (
           <button aria-pressed={split} onClick={() => setSplit(!split)}>
             {split ? "Unified" : "Before / after"}

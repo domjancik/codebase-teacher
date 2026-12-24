@@ -54,6 +54,9 @@ export type LessonTarget = {
   mode: Mode;
 };
 export type EvidenceRef = {
+  // Original investigation provenance. Legacy lesson evidence is primary by default.
+  repository?: string;
+  reportId?: string;
   observation?: { environment: string; from: string; to: string };
   anchorRevision?: string;
   id: string;
@@ -119,6 +122,7 @@ export type Message = {
   scenario?:number;
   spotlights?: {text:string;id:string}[];
   materials?: string[];
+  investigationNotes?: { text: string; sources: string[] }[];
   topicNotes?: import("./recap").TopicNote[];
   startedTopics?: string[];
   coveredTopics?: string[];

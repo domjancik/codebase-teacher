@@ -1,3 +1,4 @@
+import { matchesPin } from "./continuity";
 import { pack, repositories, remote } from "./pack";
 import { z } from "zod";
 import type {
@@ -116,12 +117,7 @@ export function mergeInvestigationSources(
         !byId.has(e.id) &&
         e.kind !== "context" &&
         ["current", "historical"].includes(e.freshness) &&
-        selected.some(
-          (t) =>
-            t.repo === e.repository &&
-            t.head === e.revision &&
-            t.checkout === e.scope,
-        ),
+        selected.some(t => matchesPin(e,t)),
     )
     .sort((a, b) => rank(b.path) - rank(a.path));
   for (const source of prior) {
@@ -236,7 +232,7 @@ export async function investigate(
     .filter(
       (e) =>
         selected.some((p) => p.repo === l.target.repo) &&
-        e.kind === "guide" &&
+        !e.reportId && e.kind === "guide" &&
         e.revision === l.target.head,
     )
     .sort((a, b) => Number(recent.has(b.id)) - Number(recent.has(a.id)))

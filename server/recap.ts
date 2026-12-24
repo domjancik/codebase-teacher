@@ -63,6 +63,15 @@ export function recapCard(l: Lesson): LessonCard {
   if (isSavedRecap(l.card)) return l.card;
   const notes = topicNotes(l);
   if (!notes.length) return l.card;
+  // A correction can be relevant even when it earns no curriculum credit.
+  const verified = l.messages
+    .filter(m => m.role === "teacher" && !m.failure && !m.superseded)
+    .flatMap(m => m.investigationNotes ?? []);
+  if (verified.length) notes.push({
+    topic: "Investigation follow-ups",
+    text: [...new Set(verified.map(note => note.text))].join("\n\n"),
+    sources: verified.flatMap(note => note.sources),
+  });
   return {
     ...l.card,
     recap: notes.map(n => n.topic + "\n" + n.text).join("\n\n"),

@@ -92,7 +92,7 @@ export function memory(l: Lesson) {
     l.evidence
       .filter(
         (e) =>
-          e.kind !== "context" &&
+          !e.reportId && e.kind !== "context" &&
           e.revision === l.target.head &&
           ["current", "historical"].includes(e.freshness),
       )
@@ -142,7 +142,7 @@ export function recordAttempt(
   const source = bundle.find((e) => e.id === d.evidenceId);
   if (
     !source ||
-    source.kind === "context" ||
+    source.reportId || source.kind === "context" ||
     source.revision !== l.target.head ||
     (source.anchorRevision && source.anchorRevision !== l.target.head) ||
     !["current", "historical"].includes(source.freshness) ||

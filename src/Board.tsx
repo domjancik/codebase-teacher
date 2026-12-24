@@ -472,7 +472,7 @@ export function Board({
                 disabled={pins.includes("source:" + e.id)}
                 value={"source:" + e.id}
               >
-                {evidenceBasis(e)} · {e.path} · L{e.start}–{e.end}
+                {evidenceBasis(e)} · {e.repository && e.repository.split("/").at(-1)+" · "}{e.path} · L{e.start}–{e.end}
               </option>
             ))}
           </optgroup>

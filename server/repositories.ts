@@ -1,3 +1,4 @@
+import { reportPin } from "./continuity";
 import type {
   EvidenceRef,
   Lesson,
@@ -101,6 +102,12 @@ export async function verifyLessonSources(
   if (lesson.configPin) dependencies.push(lesson.configPin);
   await source.authorize(dependencies, signal);
   const visible = includeReports ? [lesson.target, ...pins] : [lesson.target];
+  for (const ref of lesson.evidence ?? []) {
+    if (!ref.reportId) continue;
+    const pin = reportPin(lesson, ref);
+    if (!pin) throw Error("The original investigation citation cannot be verified.");
+    visible.push(pin);
+  }
   const unique = new Map(
     visible.map((t) => [
       JSON.stringify([t.repositoryId, t.checkout, t.head, t.mergeBase]),

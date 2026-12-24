@@ -15,6 +15,9 @@ const {
   mergeInvestigationSources,
 } = await import("../server/investigation");
 const {
+  authorize,
+  exportCard,
+  validate,
   newLesson,
   publicState,
   startTurn,
@@ -51,12 +54,7 @@ test("investigation pins two repos, validates references, retries and resumes th
     for (const target of [dir, a.dir, b.dir])
       rmSync(target, { force: true, recursive: true });
   });
-  b.git(
-    "remote",
-    "set-url",
-    "origin",
-    "git@github.com:Sample-org/demo-cd.git",
-  );
+  b.git("remote", "set-url", "origin", "git@github.com:Sample-org/demo-cd.git");
   symlinkSync(b.dir, path.join(dir, "demo-cd"));
   symlinkSync(a.dir, path.join(dir, "dashboard"));
   writeFileSync(path.join(b.dir, "src/handler.ts"), "uncommitted");
@@ -167,10 +165,18 @@ test("investigation pins two repos, validates references, retries and resumes th
   startTurn(id, "resume lesson", "answer");
   assert.equal(publicState(load(id)).investigation, undefined);
   const snapshot = load(id);
-  const links = [report, follow].map(({ id, title }) => ({ id, title, after: "q" }));
+  const links = [report, follow].map(({ id, title }) => ({
+    id,
+    title,
+    after: "q",
+  }));
   assert.deepEqual(publicState(snapshot).tangents, links);
   delete snapshot.investigation!.reports[0].after;
-  snapshot.messages.push({ ...snapshot.messages[0], id: "later", time: Date.now()+1 });
+  snapshot.messages.push({
+    ...snapshot.messages[0],
+    id: "later",
+    time: Date.now() + 1,
+  });
   assert.deepEqual(publicState(snapshot).tangents, links);
   for (const k of [
     "messages",
@@ -191,6 +197,142 @@ test("investigation pins two repos, validates references, retries and resumes th
   resumeLesson(id);
   assert.equal(isRunning(id), false);
   assert.equal(load(id).state, "prediction");
+
+  // Legacy reports lack the timeline anchor. Reuse their original evidence
+  // even if a secondary checkout has since advanced.
+  const legacy = load(id);
+  const last = legacy.investigation!.reports.at(-1)!;
+  delete last.after;
+  last.unknowns = ["Delivery after enqueue remains unverified."];
+  legacy.messages.push({
+    id: "prior",
+    role: "teacher",
+    text: "Enqueue is unverified.",
+    evidence: [],
+    time: Date.now(),
+  });
+  save(legacy);
+  const citations = last.findings[0].evidence;
+  let prompt:
+    | {
+        investigations: import("../shared/types").InvestigationReport[];
+        investigationRule: string;
+        evidence: (import("../shared/types").EvidenceRef & { side: string })[];
+      }
+    | undefined;
+  const correction = {
+    title: "Queue handoff",
+    goal: "Trace the handoff",
+    scene: "timeline" as const,
+    claims: [
+      {
+        text: "I missed this earlier. Both handlers await enqueue.",
+        kind: "implemented" as const,
+        evidence: citations,
+      },
+    ],
+    assessments: [],
+    question: "",
+    owners: [],
+    invariants: [],
+    unknowns: last.unknowns,
+    edges: [],
+    scenarios: [],
+    next: "listening" as const,
+  };
+  startTurn(id, "What did the investigation find?", "answer", {
+    async *run(request) {
+      prompt = JSON.parse(request.prompt);
+      yield { type: "completed", value: correction };
+    },
+  });
+  for (let i = 0; i < 300 && isRunning(id); i++)
+    await new Promise((r) => setTimeout(r, 20));
+  const resumed = load(id);
+  assert.equal(resumed.state, "listening", resumed.messages.at(-1)?.text);
+  assert.ok(prompt);
+  assert.deepEqual(prompt.investigations[0].findings, last.findings);
+  assert.deepEqual(prompt.investigations[0].unknowns, last.unknowns);
+  assert.match(prompt.investigationRule, /correction/);
+  assert.ok(!JSON.stringify(prompt.investigations).includes("proposals"));
+  assert.equal(resumed.investigation?.open, false);
+  assert.deepEqual(resumed.messages.at(-1)?.evidence, citations);
+  const visible = publicState(resumed);
+  for (const ref of last.sources.filter((s) => citations.includes(s.id))) {
+    const sent: import("../shared/types").EvidenceRef & { side: string } =
+      prompt.evidence.find((e) => e.id === ref.id)!;
+    assert.equal(sent.repository, ref.repository);
+    assert.equal(sent.side, "head or context");
+    assert.equal(sent.revision, ref.revision);
+    assert.equal(sent.text, ref.text);
+    const saved = visible.evidence.find((e) => e.id === ref.id)!;
+    assert.equal(saved.url, ref.url);
+    assert.equal(saved.reportId, last.id);
+    assert.equal(saved.start, ref.start);
+    assert.equal(saved.end, ref.end);
+  }
+  assert.equal(resumed.messages.at(-1)?.investigationNotes?.[0].text, correction.claims[0].text);
+  const tracked = structuredClone(resumed);
+  tracked.target.pr = "https://github.com/fixture/dispatch/pull/17";
+  tracked.messages.unshift({
+    id: "intro", role:"teacher", time:0, text:"The handler changed.",
+    evidence: [tracked.evidence[0].id], coveredTopics:["Scope of the change"],
+  });
+  const card = await exportCard(tracked);
+  assert.match(card.recap, /I missed this earlier/);
+  assert.equal(tracked.messages.at(-1)?.understoodTopic, undefined);
+  assert.ok(
+    card.sources.some(
+      (e) => e.repository?.endsWith("demo-cd") && e.revision === b.head,
+    ),
+  );
+  const guided = {
+    ...resumed,
+    target: {
+      ...resumed.target,
+      track: {
+        repositoryId: "demo-mono",
+        trackId: "demo",
+        title: "Guide",
+        description: "",
+        paths: [],
+        source: "pinned-guides" as const,
+      },
+    },
+  };
+  assert.doesNotThrow(() => validate(guided, correction, "guided"));
+  assert.throws(
+    () =>
+      validate(
+        guided,
+        {
+          ...correction,
+          claims: [{ ...correction.claims[0], kind: "tested" }],
+        },
+        "guided",
+      ),
+    /separate evidence/,
+  );
+  const peer = resumed.evidence.find((e) => e.repository?.endsWith("demo-cd"))!;
+  const original = peer.scope;
+  peer.scope = a.dir;
+  assert.throws(() => validate(resumed, correction, "guided"), /unverified/);
+  await assert.rejects(authorize(resumed), /cannot be verified/);
+  peer.scope = original;
+  await authorize(resumed);
+  rmSync(b.dir, { recursive: true, force: true });
+  await assert.rejects(authorize(load(id)));
+  await assert.rejects(exportCard(load(id)));
+  const { savedFindings } = await import("../server/continuity");
+  const { repositories } = await import("../server/local-runtime");
+  const unavailable = await savedFindings(
+    legacy,
+    "handler",
+    repositories,
+    new AbortController().signal,
+  );
+  assert.equal(unavailable.reports.length, 0);
+  assert.equal(unavailable.refs.size, 0);
 });
 
 test("advice is requested for a single turn, not implied by investigating", () => {

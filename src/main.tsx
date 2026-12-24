@@ -937,7 +937,7 @@ function App() {
                           return (
                             e && (
                               <div key={id}>
-                                <small>{evidenceBasis(e)} · {source && source.repository.split("/").at(-1)+" · "}</small>
+                                <small>{evidenceBasis(e)} · {e.repository && e.repository.split("/").at(-1)+" · "}</small>
                                 {e.url ? (
                                   <a
                                     target="_blank"
