@@ -38,13 +38,14 @@ import { diagnostics } from "./doctor";
 import { voiceAcknowledgment, connect, connectPlayback, hasLiveControl, recoverPlayback, closeVoice, previewSpeech, speechAudio } from "./voice";
 import { secret } from "./git";
 import { repositories, runtime, withRuntime, type Runtime, verifyLessonSources } from "./local-runtime";
-import { standalone } from "./standalone";
+import { standalone, hostedOrigin } from "./standalone";
 export type SessionResolver = (request:express.Request) => Promise<Runtime | undefined>;
 
-export function createApp(port:number, resolve?:SessionResolver) {
+export function createApp(port:number, resolve?:SessionResolver, origin?:string) {
 const app = express();
 app.disable("x-powered-by");
-app.use(standalone(port));
+if (origin !== undefined && !resolve) throw Error("Hosted mode requires a session resolver.");
+app.use(origin === undefined ? standalone(port) : hostedOrigin(origin));
 app.use((req, res, next) => {
   res.set({
     "X-Content-Type-Options": "nosniff",

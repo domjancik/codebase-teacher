@@ -178,10 +178,22 @@ export interface TeachingRunner {
     signal: AbortSignal,
   ): AsyncGenerator<RunEvent>;
 }
+export type StructuredTransport = (
+  schema: object, prompt: string, signal: AbortSignal,
+) => Promise<unknown>;
+
+export function managedRunner(transport: StructuredTransport): TeachingRunner {
+  return teachingRunner({ transport });
+}
+
 export function runner(
   p: Provider,
   bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
 ): TeachingRunner {
+  return teachingRunner({ p, bin });
+}
+
+function teachingRunner(adapter: { transport: StructuredTransport } | { p: Provider; bin: string }): TeachingRunner {
   return {
     async *run({ prompt, walkthrough, guided, tracked, diagram, coaching, steering, onDelta }, signal) {
       yield { type: "started" };
@@ -197,6 +209,15 @@ export function runner(
           schema.properties = Object.fromEntries([...order, ...Object.keys(props)]
             .filter(name => Object.hasOwn(props, name)).map(name => [name, props[name]]));
         }
+        if ("transport" in adapter) {
+          signal.throwIfAborted();
+          yield { type: "progress" };
+          const result = await adapter.transport(schema, skill + "\n\n" + prompt, signal);
+          signal.throwIfAborted();
+          yield { type: "completed", value: resultSchema.parse(result) };
+          return;
+        }
+        const { p, bin } = adapter;
         if (p === "codex" && onDelta && bin === "codex") {
           let received = false;
           try {
