@@ -205,9 +205,25 @@ router.get("/events", (req, res) => {
 });
 router.post("/reports", async (_req,res)=>res.json(publicState(await reopenInvestigation(res.locals.id))));
 router.post("/resume", (_req,res)=>res.json(publicState(resumeLesson(res.locals.id))));
+const boardView = z
+    .object({ scene: z.string(), step: z.string(), pinned: z.boolean(), positions:z.string().optional(), materials:z.array(z.string()).optional(), scenario:z.number().int().min(-1).optional(), stop:z.number().int().nonnegative().optional() });
+function validateView(l: ReturnType<typeof load>, view: z.infer<typeof boardView>) {
+  const scene = l.board.find((s) => s.id === view.scene);
+  if (!scene?.steps.some((s) => s.id === view.step))
+    throw Error("Unknown scene step.");
+  if (view.materials) view.materials = materialsFor(l,view.materials);
+  if(view.positions)view.positions=encodePositions(restorePositions(l.board,view.materials??[],view.positions),view.materials??[]);
+  if (view.scenario !== undefined && view.scenario !== -1 && !scene.scenarios?.[view.scenario]?.steps.includes(view.step))
+    throw Error("Unknown scenario step.");
+  if (view.stop !== undefined && scene.flow?.[view.stop]?.claim !== scene.steps.findIndex(s=>s.id===view.step))
+    throw Error("Unknown flow stop.");
+  return view;
+}
 router.post("/turn", (req, res) => {
   const v = z
     .object({
+      view: boardView.optional(),
+      report: z.string().max(128).optional(),
       revises: z.string().uuid().optional(),
       scenario:z.number().int().min(-1).optional(),
       visibleScene: z.string().max(128).optional(),
@@ -220,24 +236,14 @@ router.post("/turn", (req, res) => {
     .parse(req.body);
   if (v.action === "answer" && !v.text) throw Error("Enter a complete answer.");
   res.json({
-    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises, v.focus, v.visibleScene, v.scenario),
+    turnId: startTurn(res.locals.id, v.text, v.action, undefined, v.revises, v.focus, v.visibleScene, v.scenario,
+      v.view && validateView(load(res.locals.id), v.view), v.report),
   });
 });
 router.post("/view", (req, res) => {
-  const view = z
-    .object({ scene: z.string(), step: z.string(), pinned: z.boolean(), positions:z.string().optional(), materials:z.array(z.string()).optional(), scenario:z.number().int().min(-1).optional(), stop:z.number().int().nonnegative().optional() })
-    .parse(req.body);
-  const l = load(res.locals.id),
-    scene = l.board.find((s) => s.id === view.scene);
+  const l = load(res.locals.id);
   if(l.investigation?.open)throw Error("Resume the lesson first.");
-  if (!scene?.steps.some((s) => s.id === view.step))
-    throw Error("Unknown scene step.");
-  if (view.materials) view.materials = materialsFor(l,view.materials);
-  if(view.positions)view.positions=encodePositions(restorePositions(l.board,view.materials??[],view.positions),view.materials??[]);
-  if (view.scenario !== undefined && view.scenario !== -1 && !scene.scenarios?.[view.scenario]?.steps.includes(view.step))
-    throw Error("Unknown scenario step.");
-  if (view.stop !== undefined && scene.flow?.[view.stop]?.claim !== scene.steps.findIndex(s=>s.id===view.step))
-    throw Error("Unknown flow stop.");
+  const view = validateView(l, boardView.parse(req.body));
   l.view = view;
   save(l);
   res.json({ ok: true });

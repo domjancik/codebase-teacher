@@ -63,8 +63,8 @@ test("investigation pins two repos, validates references, retries and resumes th
     config.runner.codexBin,
     "#!/usr/bin/env node\n" +
       "const p=JSON.parse(require('node:fs').readFileSync(0,'utf8').trim().split('\\n').pop());" +
-      "const ids=p.evidence.filter(s=>s.path==='src/handler.ts').map(s=>s.id);" +
-      "const result={title:'Handler',findings:[{kind:'implemented',text:'Handler awaits enqueue.',evidence:ids}],unknowns:[],proposals:[{change:'Test enqueue failure.',check:'Expect no 202 on rejection.',evidence:ids}]};" +
+      "const ids=p.evidence.filter(s=>s.path==='src/handler.ts'&&s.kind==='code').map(s=>s.id);" +
+      "const result={searches:['enqueue'],title:'Handler',findings:[{kind:'implemented',text:p.draft?'Handler awaits enqueue.':'Draft only',claimId:'',status:'new',evidence:ids}],unknowns:[],proposals:[{change:'Test enqueue failure.',check:'Expect no 202 on rejection.',evidence:ids}]};" +
       "console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(result)}}))",
     { mode: 0o700 },
   );
@@ -93,6 +93,7 @@ test("investigation pins two repos, validates references, retries and resumes th
     "answer",
   );
   const report = await finish();
+  assert.equal(report.findings[0].text, "Handler awaits enqueue.");
   assert.equal(report.sources.length, 2);
   assert.equal(new Set(report.sources.map((s) => s.id)).size, 2);
   assert.deepEqual(load(id).investigation?.missing, ["dashboard"]);
@@ -333,6 +334,121 @@ test("investigation pins two repos, validates references, retries and resumes th
   );
   assert.equal(unavailable.reports.length, 0);
   assert.equal(unavailable.refs.size, 0);
+  await t.test(
+    "literal search, independent review, retry and correction history",
+    async () => {
+      // A second search must reach a file whose path has no query terms.
+      writeFileSync(
+        path.join(a.dir, "zebra.ts"),
+        "export const deliverLater = true;",
+      );
+      a.git("add", "zebra.ts");
+      a.git("commit", "-qm", "Add deferred delivery");
+      const boardLesson = await newLesson(
+        a.input,
+        "Explain",
+        "codex",
+        "Developer",
+      );
+      const scene = boardLesson.board.find(
+        (s) => s.title === "src/handler.ts",
+      )!;
+      const step = scene.steps[0];
+      step.label = "Delivery is immediate.";
+      step.kind = "implemented";
+      scene.scenarios = [{ name: "Deferred", steps: [step.id] }];
+      const view = {
+        scene: scene.id,
+        step: step.id,
+        pinned: true,
+        scenario: 0,
+        materials: ["source:" + step.evidence[0]],
+      };
+      boardLesson.messages.push({
+        ...lesson.messages[0],
+        text: "Earlier delivery discussion.",
+      });
+      for (let i = 0; i < 12; i++)
+        boardLesson.messages.push({
+          ...lesson.messages[0],
+          id: "aside" + i,
+          text: "Another topic.",
+        });
+      boardLesson.model = {
+        goal: "private solution",
+        steps: [],
+        owners: [],
+        invariants: [],
+        unknowns: [],
+      };
+      save(boardLesson);
+      writeFileSync(
+        config.runner.codexBin,
+        `#!/usr/bin/env node
+const input=require("node:fs").readFileSync(0,"utf8");
+const p=JSON.parse(input.trim().split("\\n").pop());
+if(input.includes("private solution") || p.focus.scenario!=="Deferred" ||
+   !input.includes("Earlier delivery discussion.") ||
+   !process.argv.includes('model_reasoning_effort="high"')) process.exit(2);
+const impl=p.evidence.find(s=>s.path==="zebra.ts");
+if(Boolean(impl)!==Boolean(p.draft)) process.exit(3);
+const result={title:"Delivery",unknowns:[],searches:["deliverLater"],
+  findings:impl?[{text:"Delivery is deferred.",kind:"implemented",evidence:[impl.id],
+    claimId:p.focus.claimId,status:"corrected"}]:[]};
+console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:JSON.stringify(result)}}));`,
+      );
+      const boardId = boardLesson.id;
+      startTurn(
+        boardId,
+        "Check this step",
+        "investigate",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        view,
+      );
+      cancel(boardId);
+      startTurn(boardId, "", "retry");
+      for (let i = 0; i < 300 && isRunning(boardId); i++)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      const restored = resumeLesson(boardId);
+      assert.deepEqual(restored.view, view);
+      assert.deepEqual(restored.messages, boardLesson.messages);
+      assert.deepEqual(restored.model, boardLesson.model);
+      const checked = restored.investigation!.reports.at(-1)!;
+      assert.equal(checked?.findings[0]?.review?.claim, step.label);
+      assert.equal(publicState(restored).tangents?.[0].status, "corrected");
+      assert.equal(checked.sources[0].path, "zebra.ts");
+      const newer = structuredClone(checked);
+      newer.id = "later-review";
+      newer.findings[0].review!.status = "unresolved";
+      restored.investigation!.reports.push(newer);
+      const current = await savedFindings(
+        restored,
+        "delivery",
+        repositories,
+        new AbortController().signal,
+      );
+      assert.deepEqual(
+        current.reports.map((r) => r.id),
+        [newer.id],
+      );
+      newer.sources[0].scope = "different";
+      assert.equal(
+        (
+          await savedFindings(
+            restored,
+            "delivery",
+            repositories,
+            new AbortController().signal,
+          )
+        ).reports.length,
+        0,
+      );
+    },
+  );
 });
 
 test("advice is requested for a single turn, not implied by investigating", () => {

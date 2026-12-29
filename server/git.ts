@@ -634,9 +634,20 @@ export async function investigateGit(
   target: LessonTarget,
   query: string,
   signal: AbortSignal,
+  needles: string[] = [],
 ) {
   const { checkout, head, repo } = target;
   const { files } = await pinnedIndex(checkout, head, null, [], signal);
+  // Follow literal references in the pinned tree. Only files admitted by the
+  // existing index and blob filters can become evidence.
+  const hits = new Set<string>();
+  if (needles.length) {
+    const names = await command("git", gitArgs(checkout, "grep", "-IlzF",
+      ...needles.flatMap(n => ["-e", n]), head, "--"),
+      { signal, timeout: 20000, limit: 8000000, allowNoMatch: true });
+    for (const entry of names.split("\0"))
+      if (entry.startsWith(head + ":")) hits.add(entry.slice(head.length + 1));
+  }
   const terms = [
     ...new Set(query.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? []),
   ]
@@ -711,6 +722,7 @@ export async function investigateGit(
         return [];
       const rank =
         score(name) +
+        (hits.has(entry.file) ? 150 : 0) +
         (query.includes(entry.file) ? 200 : 0) +
         (name.endsWith("/index.ts") || /^(?:main|index|app|server)\./.test(name)
           ? 1
@@ -751,7 +763,8 @@ export async function investigateGit(
           release &&
           (/commitlint|semantic-pull-request|image\.tag|^image:/.test(line) ||
             hints?.releaseHints?.some(h=>line.includes(h)));
-        return { index, weight: (match ? 60 : 0) + score(line.toLowerCase()) };
+        const direct = needles.some(n => line.includes(n));
+        return { index, weight: (direct ? 180 : 0) + (match ? 60 : 0) + score(line.toLowerCase()) };
       })
       .sort((a, b) => b.weight - a.weight);
     const offsets: number[] = [];

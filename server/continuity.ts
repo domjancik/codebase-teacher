@@ -67,13 +67,18 @@ export async function savedFindings(
   if (!thread || thread.open || !thread.reports.length) return result;
 
   const words = new Set(query.toLowerCase().match(/[\w-]{4,}/g));
+  // A newer review supersedes the old one even when its sources go offline.
+  const latestReview = new Map<string, string>();
+  for (const report of thread.reports)
+    for (const finding of report.findings)
+      if (finding.review) latestReview.set(finding.review.id, report.id);
   const ranked = thread.reports
     .slice()
     .reverse()
     .map((r, index) => {
       const text = [
         r.title,
-        ...r.findings.map((f) => f.text),
+        ...r.findings.flatMap((f) => [f.text, f.review?.claim]),
         ...r.sources.map((s) => s.path),
       ]
         .join(" ")
@@ -81,13 +86,14 @@ export async function savedFindings(
       return {
         r,
         index,
-        score: [...words].filter((w) => text.includes(w)).length,
+        score: [...words].filter((w) => text.includes(w)).length +
+          (r.view && r.view.scene === l.view?.scene && r.view.step === l.view.step ? 20 : 0),
       };
     });
   // Always include the latest outcome, then retrieve relevant earlier tangents.
   const latest = ranked.shift()!;
   ranked.sort((a, b) => b.score - a.score || a.index - b.index);
-  const selected = [latest, ...ranked.filter((x) => x.score).slice(0, 2)].sort(
+  const selected = [latest, ...ranked.filter((x) => x.score).slice(0, 5)].sort(
     (a, b) => a.index - b.index,
   );
   const checks = new Map<LessonTarget, Promise<boolean>>();
@@ -95,6 +101,7 @@ export async function savedFindings(
   for (const { r, index } of selected) {
     const findings: Finding[] = [];
     for (const finding of r.findings) {
+      if (finding.review && latestReview.get(finding.review.id) !== r.id) continue;
       const candidates = new Map<string, EvidenceRef>();
       for (const id of new Set(finding.evidence)) {
         const e = r.sources.find((s) => s.id === id);

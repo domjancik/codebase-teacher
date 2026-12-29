@@ -110,7 +110,7 @@ export function jsonSchema(schema: z.ZodType) {
   const { $schema, ...body } = z.toJSONSchema(schema);
   return body;
 }
-export function codexArgs(schema: object) {
+export function codexArgs(schema: object, deep = false) {
   const schemaFile = path.join(worker, hash(JSON.stringify(schema)) + ".json");
   writeFileSync(schemaFile, JSON.stringify(schema), { mode: 0o600 });
   return [
@@ -119,7 +119,7 @@ export function codexArgs(schema: object) {
     "--ignore-rules",
     "--ephemeral",
     "--model", config.runner.codexModel,
-    "-c", "model_reasoning_effort=" + JSON.stringify(config.runner.codexEffort),
+    "-c", "model_reasoning_effort=" + JSON.stringify(deep && config.runner.codexEffort !== "xhigh" ? "high" : config.runner.codexEffort),
     ...(config.runner.codexSpeed === "fast" ? ["-c", 'service_tier="fast"'] : []),
     "--skip-git-repo-check",
     "--sandbox",
@@ -212,7 +212,7 @@ export function runner(
           }
         }
         yield { type: "progress" };
-        const raw = await structuredCommand(p, schema, skill + "\n\n" + prompt, signal, bin, coaching);
+        const raw = await structuredCommand(p, schema, skill + "\n\n" + prompt, signal, {bin, coaching});
         const value = resultSchema.parse(parseResult(p, raw));
         if (signal.aborted) yield { type: "cancelled" };
         else yield { type: "completed", value };
@@ -236,16 +236,16 @@ export async function structuredCommand(
   schema: object,
   input: string,
   signal: AbortSignal,
-  bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"],
-  coaching = false,
+  {bin = config.runner[p === "codex" ? "codexBin" : "claudeBin"], coaching, deep}:
+    {bin?:string; coaching?:boolean; deep?:boolean} = {},
 ) {
   const args =
     p === "codex"
-      ? codexArgs(schema)
+      ? codexArgs(schema, deep)
       : [
           "-p",
           "--restricted",
-          ...(coaching ? ["--effort", "low"] : []),
+          ...(deep ? ["--effort", "high"] : coaching ? ["--effort", "low"] : []),
           "--strict-mcp-config",
           "--mcp-config",
           '{"mcpServers":{}}',
@@ -263,7 +263,7 @@ export async function structuredCommand(
   const raw = await command(bin, args, {
     input,
     signal,
-    timeout: 150000,
+    timeout: deep ? 300000 : 150000,
   });
   return raw;
 }

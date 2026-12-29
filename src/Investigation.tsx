@@ -76,7 +76,7 @@ export function InvestigationBoard({
       </div>
       {lesson.active && (
         <p role="status">
-          {lesson.phase === "composing"
+          {lesson.phase === "verifying" ? "Checking conclusions against the cited lines…" : lesson.phase === "composing"
             ? "Comparing the evidence…"
             : "Finding relevant files at pinned revisions…"}
         </p>
@@ -106,7 +106,9 @@ export function InvestigationBoard({
           {report.findings.length > 0 && <h2>Findings</h2>}
           {report.findings.map((f, i) => (
             <article key={i}>
-              <strong>{f.kind}</strong>
+              <strong>{f.review && f.review.status + " · "}{f.kind}</strong>
+              {f.review && <details><summary>Original lesson claim</summary>
+                <p>{f.review.claim}</p></details>}
               <p><RepositoryText text={f.text}/></p>
               <Sources report={report} ids={f.evidence} />
             </article>

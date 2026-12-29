@@ -69,6 +69,7 @@ const empty: TargetInput = {
   headRef: null,
 };
 const progressText: Record<string, string> = {
+  verifying: "Checking the answer against the sources…",
   retrieving: "Looking through the pinned sources…",
   composing: "Putting the answer together…",
 };
@@ -315,7 +316,7 @@ function App() {
       received: (next, event) => {
         const previous = current.current;
         if (!reconcile(next, version)) return;
-        if(next.investigation && !previous?.investigation)setRevises("");
+        if(next.investigation && !previous?.investigation){setRevises("");setOpenScene(null);}
         const latest = next.messages.at(-1);
         if (latest?.reviewId && latest.id !== previous?.messages.at(-1)?.id) setTab("chat");
         const session = voice.current;
@@ -468,7 +469,9 @@ function App() {
   }
   function boardContext() {
     const params=new URLSearchParams(location.search);
-    return {visibleScene:params.get("scene") || undefined,scenario:params.has("scenario") ? Number(params.get("scenario")) : undefined};
+    const lesson = current.current;
+    const view = lesson && !lesson.investigation ? linkedView(lesson, params) : undefined;
+    return {view, visibleScene:view?.scene, scenario:view?.scenario, report:params.get("report") ?? undefined};
   }
   async function command(action: string, text = "") {
     if (!l) return;
@@ -684,7 +687,7 @@ function App() {
       <strong><GitBranch size={14}/> Investigation</strong>
       {links.map(t => <button key={t.id} id={"tangent-"+t.id}
         disabled={busy || !!revises} onClick={()=>switchView("reports",t.id)}>
-        <span>{t.title}</span><ArrowRight size={15}/>
+        <span>{t.status && t.status + " · "}{t.title}</span><ArrowRight size={15}/>
       </button>)}
     </div>;
   }

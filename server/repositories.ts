@@ -34,6 +34,7 @@ export interface RepositorySource {
     target: LessonTarget,
     query: string,
     signal: AbortSignal,
+    needles?: string[],
   ): Promise<(EvidenceRef & { repository: string })[]>;
   files(
     target: LessonTarget,

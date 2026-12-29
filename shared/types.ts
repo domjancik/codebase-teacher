@@ -169,13 +169,13 @@ export type Lesson = {
   configPin?: LessonTarget;
   investigation?: Investigation;
   reportCount?: number;
-  tangents?: { after?: string; id: string; title: string }[];
+  tangents?: { status?: NonNullable<Finding["review"]>["status"]; after?: string; id: string; title: string }[];
   concepts?: Concept[];
   pace?: import("./flow").Pace;
   checks?: boolean;
   partial?: Message;
-  pendingTurn?: { scenario?: number; visibleScene?: string; focus?: DiagramFocus; action: LessonAction; text: string; previousState: string };
-  phase?: "retrieving" | "composing" | null;
+  pendingTurn?: { report?: string; scenario?: number; visibleScene?: string; focus?: DiagramFocus; action: LessonAction; text: string; previousState: string };
+  phase?: "retrieving" | "composing" | "verifying" | null;
   view?: import("./presentation").BoardView;
   id: string;
   target: LessonTarget;
@@ -208,11 +208,17 @@ export type Lesson = {
 };
 
 export type Finding = {
+  review?: {
+    id: string;
+    claim: string;
+    status: "confirmed" | "corrected" | "unresolved";
+  };
   kind: "documented" | "implemented" | "tested" | "inferred";
   text: string;
   evidence: string[];
 };
 export type InvestigationReport = {
+  view?: import("./presentation").BoardView;
   after?: string;
   id: string;
   title: string;

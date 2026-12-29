@@ -15,6 +15,7 @@ type Options = {
   signal?: AbortSignal;
   timeout?: number;
   limit?: number;
+  allowNoMatch?: boolean;
   env?: NodeJS.ProcessEnv;
 };
 export async function command(
@@ -83,7 +84,7 @@ export async function commandBytes(
       clearTimeout(force);
       opt.signal?.removeEventListener("abort", abort);
       if (failure) return reject(failure);
-      if (code !== 0) {
+      if (code !== 0 && !(opt.allowNoMatch && code === 1 && !err.length)) {
         const auth =
           /not logged in|unauthorized|authentication failed|invalid api key|please run .*login|401/i.test(
             Buffer.concat([...err, ...out]).toString(),
