@@ -1,3 +1,4 @@
+import { scoped } from "./local-runtime";
 import { defaultVoice, type SpeechVoice } from "../shared/speech-voices";
 import { decideAcknowledgment } from "./acknowledgment";
 import WebSocket from "ws";
@@ -7,20 +8,20 @@ import { load, asset, cachedBytes } from "./store";
 import { authorize, events, publicState } from "./lesson";
 import type { Lesson } from "../shared/types";
 import { hash } from "./git";
-const pending = new Map<string, string>();
+const pending = scoped(() => new Map<string, string>());
 // Narration stays authorized while the live microphone transport reconnects.
-const playback = new Map<string, {token:string; approvedPlayback?:string}>();
-const sockets = new Map<
+const playback = scoped(() => new Map<string, {token:string; approvedPlayback?:string}>());
+const sockets = scoped(() => new Map<
   string,
   { socket: WebSocket; token: string; close: () => void }
->();
+>());
 function key() {
   if (!process.env.OPENAI_API_KEY)
     throw Error("Set OPENAI_API_KEY in .env to enable voice.");
   return process.env.OPENAI_API_KEY;
 }
 export async function voiceAcknowledgment(l: Lesson, turn: string, token: string, signal: AbortSignal) {
-  if (playback.get(l.id)?.token !== token || l.active !== turn || !l.pendingTurn) return;
+  if (playback().get(l.id)?.token !== token || l.active !== turn || !l.pendingTurn) return;
   const { action, text } = l.pendingTurn;
   if (action === "investigate") return "lookup";
   if (action === "research") return "research";
@@ -34,39 +35,39 @@ export async function voiceAcknowledgment(l: Lesson, turn: string, token: string
 }
 
 export function closeVoice(id: string, token?: string) {
-  if (!token || playback.get(id)?.token === token) playback.delete(id);
-  if (!token || pending.get(id) === token) pending.delete(id);
-  const current = sockets.get(id);
+  if (!token || playback().get(id)?.token === token) playback().delete(id);
+  if (!token || pending().get(id) === token) pending().delete(id);
+  const current = sockets().get(id);
   if (current && (!token || current.token === token)) current.close();
 }
 export function connectPlayback(id: string, token: string) {
   key();
   closeVoice(id);
-  playback.set(id, {token});
+  playback().set(id, {token});
   return { listenOnly: true };
 }
 export function hasLiveControl(id: string, token: string) {
-  const session = sockets.get(id);
+  const session = sockets().get(id);
   return session?.token === token && session.socket.readyState === WebSocket.OPEN;
 }
 export function recoverPlayback(id:string, token:string) {
   key();
-  const owner=playback.get(id)?.token ?? pending.get(id);
+  const owner=playback().get(id)?.token ?? pending().get(id);
   if (owner && owner!==token) return {replaced:true};
-  if (!owner) playback.set(id,{token});
+  if (!owner) playback().set(id,{token});
   return {live:hasLiveControl(id,token)};
 }
 
 export async function connect(l: Lesson, sdp: string, token: string, recovering=false) {
-  if (recovering && playback.get(l.id)?.token !== token)
+  if (recovering && playback().get(l.id)?.token !== token)
     throw Error("Voice session changed.");
   const headers = {
     Authorization: "Bearer " + key(),
     "Content-Type": "application/json",
   };
   closeVoice(l.id);
-  if (recovering) playback.set(l.id,{token});
-  pending.set(l.id, token);
+  if (recovering) playback().set(l.id,{token});
+  pending().set(l.id, token);
   const r = await fetch("https://api.openai.com/v1/live/sessions", {
     method: "POST",
     headers,
@@ -108,7 +109,7 @@ export async function connect(l: Lesson, sdp: string, token: string, recovering=
     if (socket.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify({ ...data, event_id: randomUUID() }));
   };
-  const listener = (event: { type: string; turnId: string }) => {
+  const listener = (event: { type: string; turnId: string | null }) => {
     if (event.type !== "completed" || !delegation) return;
     const state = load(l.id),
       approved = publicState(state).messages.find(
@@ -129,7 +130,7 @@ export async function connect(l: Lesson, sdp: string, token: string, recovering=
   events.on(l.id, listener);
   const cleanup = () => {
     events.off(l.id, listener);
-    if (sockets.get(l.id)?.socket === socket) sockets.delete(l.id);
+    if (sockets().get(l.id)?.socket === socket) sockets().delete(l.id);
   };
   socket.on("message", (raw) => {
     try {
@@ -157,11 +158,11 @@ export async function connect(l: Lesson, sdp: string, token: string, recovering=
     send({ type: "session.close" });
     setTimeout(() => socket.terminate(), 1200).unref();
   };
-  if (pending.get(l.id) !== token) {
+  if (pending().get(l.id) !== token) {
     socket.once("open", close);
     throw Error("Voice connection cancelled.");
   }
-  sockets.set(l.id, { socket, close, token });
+  sockets().set(l.id, { socket, close, token });
   try {
     await new Promise<void>((resolve, reject) => {
       socket.once("open", resolve);
@@ -176,16 +177,16 @@ export async function connect(l: Lesson, sdp: string, token: string, recovering=
     close();
     throw e;
   }
-  if (pending.get(l.id) !== token) {
+  if (pending().get(l.id) !== token) {
     close();
     throw Error("Voice connection cancelled.");
   }
-  playback.set(l.id,{token});
-  pending.delete(l.id);
+  playback().set(l.id,{token});
+  pending().delete(l.id);
   return { sdp: result.transport.sdp };
 }
 export async function speechAudio(l: Lesson, messageId: string, signal: AbortSignal, cue?: number, token?: string, voice: SpeechVoice = defaultVoice) {
-  const connection = playback.get(l.id);
+  const connection = playback().get(l.id);
   if (cue !== undefined && (!connection || connection.token !== token))
     throw Error("Reconnect voice to play this reply.");
   // The router checks freshness on every request. Force revalidation at the

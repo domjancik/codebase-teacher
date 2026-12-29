@@ -4,7 +4,7 @@ import { narration, walkthroughPrompt, walkthroughScene } from "./walkthrough";
 import { lessonProgress, learningSummary } from "../shared/progress";
 import { investigate, wantsInvestigation } from "./investigation";
 import { memory, memoryScope, reviewRanges, learningContext, recordAttempt } from "./memory";
-import { attachCurriculum } from "./pack";
+import { attachCurriculum, packs, remote } from "./pack";
 import { guidedIntro, pacedReply, pacing } from "./pacing";
 import { foundations } from "./foundations";
 import { claimStream } from "./partial";
@@ -17,7 +17,7 @@ import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { config } from "./config";
 import { hash, secret } from "./git";
-import { repositories, verifyLessonSources } from "./local-runtime";
+import { repositories, runtime, scoped, verifyLessonSources } from "./local-runtime";
 import {
   runner,
   skill,
@@ -50,8 +50,13 @@ import type {
 } from "../shared/types";
 const { pin, evidence } = repositories;
 
-export const events = new EventEmitter();
-events.setMaxListeners(0);
+type LessonEvent = { type: string; turnId: string | null; seq: number; sessionId: string; revision:string };
+const bus = scoped(() => new EventEmitter().setMaxListeners(0));
+export const events = {
+  on: (id:string, listener:(event:LessonEvent)=>void) => bus().on(id,listener),
+  off: (id:string, listener:(event:LessonEvent)=>void) => bus().off(id,listener),
+  emit: (id:string, value:LessonEvent) => bus().emit(id,value),
+};
 type LessonJob = {
   turn: string;
   controller: AbortController;
@@ -60,10 +65,10 @@ type LessonJob = {
   partial?: Lesson["partial"];
   sources?: EvidenceRef[];
 };
-const jobs = new Map<string, LessonJob>();
+const jobs = scoped(() => new Map<string, LessonJob>());
 
 export function activeReply(l: Lesson) {
-  const job = jobs.get(l.id);
+  const job = jobs().get(l.id);
   return job && l.active === job.turn ? job.partial : undefined;
 }
 export function question(l: Lesson) {
@@ -131,9 +136,16 @@ export async function newLesson(
   audience: string,
   selection?: TrackSelection,
   fetchApproval?: string,
+  packId?: string,
 ) {
   const started = Date.now(),
     target = await pin(input, mode, audience, fetchApproval);
+  if (!selection && packId) {
+    const selected = packs.get(packId);
+    if (!selected?.repositories.some(repo=>remote(repo)===target.repo))
+      throw Error("Unknown pack or repository.");
+    target.knowledgePack = {id:selected.id,version:selected.version};
+  }
   if (selection) await applyTrack(target, selection);
   else if (target.pr) {
     target.track = {
@@ -146,6 +158,7 @@ export async function newLesson(
   }
   attachCurriculum(target);
   const sources = await evidence(target, "", undefined, reviewRanges(target));
+  await repositories.authorize([target]);
   const primaryGuide =
     target.track?.source === "pinned-guides"
       ? target.track.paths[0]
@@ -519,8 +532,8 @@ export function validate(l: Lesson, out: Output, action: string, reuse?: BoardSc
 }
 export function cancel(id: string) {
   const l = load(id),
-    job = jobs.get(id);
-  jobs.delete(id);
+    job = jobs().get(id);
+  jobs().delete(id);
   job?.controller.abort();
   const old = l.active;
   l.active = null;
@@ -569,6 +582,8 @@ function startInvestigation(id: string, text: string, retry: boolean, view?: Les
   const before = load(id);
   if (retry && before.pendingTurn?.action !== "investigate")
     throw Error("No investigation to retry.");
+  if (before.target.track?.sources?.investigate.length === 0)
+    throw Error("This track has no investigation sources.");
   cancel(id);
   const l = load(id),
     turn = randomUUID(),
@@ -602,12 +617,12 @@ function startInvestigation(id: string, text: string, retry: boolean, view?: Les
     });
   }
   const job: LessonJob = { turn, controller, phase: "retrieving" };
-  jobs.set(id, job);
+  jobs().set(id, job);
   l.pendingTurn = { action: "investigate", report: reportId, text, previousState: l.state };
   l.active = turn;
   l.state = "thinking";
   publish(l, "started");
-  const valid = () => jobs.get(id) === job;
+  const valid = () => jobs().get(id) === job;
   void (async () => {
     try {
       const report = await investigate(l, turn, controller.signal, (phase) => {
@@ -661,7 +676,7 @@ function startInvestigation(id: string, text: string, retry: boolean, view?: Les
       });
       publish(current, "failed", turn);
     } finally {
-      if (valid()) jobs.delete(id);
+      if (valid()) jobs().delete(id);
     }
   })();
   return turn;
@@ -728,7 +743,7 @@ export function startTurn(
     action = requestedAction;
     if (l.pendingTurn) l.state = l.pendingTurn.previousState;
   }
-  jobs.set(id, { turn, controller, phase: "retrieving" });
+  jobs().set(id, { turn, controller, phase: "retrieving" });
   l.active = turn;
   if (revises) {
     const index = l.messages.findIndex((m) => m.id === revises);
@@ -745,7 +760,7 @@ export function startTurn(
   scenario ??= visibleScene === l.view?.scene ? l.view?.scenario : undefined;
   l.pendingTurn = { action, text, visibleScene, scenario, previousState: l.state, ...(focus && {focus}) };
   publish(l, "started", turn, revises ? {remove:revises} : undefined);
-  const valid = () => jobs.get(id)?.turn === turn && !controller.signal.aborted;
+  const valid = () => jobs().get(id)?.turn === turn && !controller.signal.aborted;
   const started = Date.now();
   const task = async () => {
     try {
@@ -788,7 +803,7 @@ export function startTurn(
       const course = l.target.track && !l.target.mergeBase &&
         foundations(l.target.track.repositoryId, l.target.track.trackId, l.target.track.pack).length > 0;
       const seekContext =
-        !guides &&
+        !runtime().checkout && !l.target.track?.sources && !guides &&
         (!!link ||
           action === "research" ||
           !l.model ||
@@ -1024,7 +1039,7 @@ export function startTurn(
         format:
           "Each sentence explaining a fact belongs in claims with evidence IDs. For every conflicting assessment copy a short exact supporting passage from its cited pinned excerpt into quote. For other assessments use an empty quote. Put assessments only in an answer to a learner in coaching modes. Leave questions empty in private model preparation. In Explain follow pacing.checks when present, otherwise leave questions empty. A clarify turn asks only one clarifying question. No observed claims without runtime data. Use unknowns for missing evidence. For skip or hint, ask one non-leading question and leave claims and assessments empty. When a learner cites an unavailable ticket or decision, explicitly classify its intent as not verifiable, record the missing source in unknowns and ask for its link. Preserve unresolved decisions unless the learner and evidence establish agreement. Never quote private learner answers in claims. For a graph, edges use zero-based indexes into the evidenced claims. A scenario is an evidence-backed alternate path with indexes into those same steps. Otherwise use empty edges and scenarios. For a clarify turn return empty claims.",
       };
-      const job = jobs.get(id);
+      const job = jobs().get(id);
       if (!job || !valid()) return;
       const composing = Date.now();
       let firstTextMs: number | undefined;
@@ -1035,7 +1050,7 @@ export function startTurn(
       let out: Output | undefined;
       const cacheable =
         !diagram &&
-        !adapter &&
+        !adapter && !runtime().inference &&
         (privatePass || action === "explain") &&
         !text &&
         !l.model &&
@@ -1064,7 +1079,7 @@ export function startTurn(
           out = undefined;
           // Only complete, sourced blocks may leave the worker. External sources
           // and private coaching need their full authorization or teaching decision.
-          const streamable = !privatePass && !["hint", "skip"].includes(action)
+          const streamable = !runtime().checkout && !privatePass && !["hint", "skip"].includes(action)
             && !bundle.some(e => e.kind === "context" || (e.reportId && !matchesPin(e,l.target)));
           const onDelta = streamable ? claimStream(steering, coaching, draft => {
             if (declineDiagram) draft.flow = [];
@@ -1092,7 +1107,10 @@ export function startTurn(
             job.partial = {...teachingMaterials(draft,bundle,block.board,comparing),...(walk ? narration(walk, draft) : {sceneId:job.preview?.id}),id: turn, role:"teacher", time: Date.now(), text: block.reply, evidence:ids};
             publish(load(id), "partial", turn);
           }) : undefined;
-          for await (const event of (adapter ?? runner(l.provider)).run(
+          const profile = runtime();
+          const teacher = adapter ?? profile.inference?.teacher(l.provider);
+          if (!teacher && profile.checkout) throw Error("Missing teaching adapter.");
+          for await (const event of (teacher ?? runner(l.provider)).run(
             { prompt: request, walkthrough: !!walk, diagram, guided, tracked, coaching, steering, onDelta },
             controller.signal,
           )) {
@@ -1277,7 +1295,7 @@ export function startTurn(
         publish(current, "failed", turn);
       }
     } finally {
-      if (valid()) jobs.delete(id);
+      if (valid()) jobs().delete(id);
     }
   };
   void task();
@@ -1322,7 +1340,7 @@ function investigationLinks(l: Lesson) {
 export function publicState(l: Lesson) {
   const hidden = l.target.mode !== "Explain" && !l.board.length;
   const { model, pendingTurn, configPin, ...state } = l;
-  const job = jobs.get(l.id);
+  const job = jobs().get(l.id);
   return {
     ...state,
     tangents: investigationLinks(l),
@@ -1428,5 +1446,5 @@ export async function exportCard(l: Lesson) {
   };
 }
 export function isRunning(id: string) {
-  return jobs.has(id);
+  return jobs().has(id);
 }

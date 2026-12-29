@@ -4,12 +4,14 @@ import { repositories } from "./local-runtime";
 import { configKeys, type ConfigExample } from "../shared/config-examples";
 import type { BoardScene, Lesson, LessonTarget } from "../shared/types";
 
-import { deploymentRepo as repo, deploymentSources, pack } from "./pack";
+import { deploymentRepo, packFor, pack as defaultPack } from "./pack";
 
 const { pin, verifyAccess } = repositories;
 
 export async function configTarget(l: Lesson) {
-  if (!repo || !deploymentSources.includes(l.target.repo)) return;
+  const pack = packFor(l.target);
+  const repo = deploymentRepo(pack);
+  if (!repo || !l.target.deploymentExamples || l.target.track?.sources) return;
   if (l.target.repo === repo) return l.target;
   const saved =
     l.investigation?.pins.find((t) => t.repo === repo) ?? l.configPin;
@@ -42,7 +44,8 @@ export function snippet(raw: string, section: ConfigExample["section"]) {
   if (lines.length > 1) return { start: index + 1, lines };
 }
 
-export async function configExamples(target: LessonTarget, scene: BoardScene) {
+export async function configExamples(target: LessonTarget, scene: BoardScene, pack=defaultPack) {
+  const repo = deploymentRepo(pack);
   if (!repo || target.repo !== repo) return [];
   await verifyAccess(target);
   const regions = [

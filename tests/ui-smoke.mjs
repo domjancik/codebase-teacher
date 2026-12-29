@@ -876,6 +876,28 @@ try {
   for (const name of ["Sage", "Bow tie", "Round"])
     assert.equal(await editor.getByRole("radio",{name}).isChecked(), true);
   await editor.getByRole("button",{name:"Cancel"}).click();
+  const library = ["basket","shipping"].map(id=>({id,version:"1.0.0",repositories:[
+    {id:"store",name:"Store",system:"Commerce",checkoutPath:"/store",
+      tracks:[{id:"flow",title:id+" flow",description:"Read the order.",paths:["src"],
+        sources:{schemaVersion:1,investigate:[{repository:"store",paths:["src/"+id]}]}}]}
+  ]}));
+  await p.route("**/api/catalog",r=>r.fulfill({json:{packs:library,repositories:library[0].repositories}}));
+  let captured;
+  await p.route("**/api/lessons",r=>{
+    captured = r.request().postDataJSON();
+    return r.fulfill({status:400,json:{error:"Pack captured"}});
+  });
+  await p.goto("http://127.0.0.1:49095/?setup=1");
+  await p.getByLabel("Cartridge").selectOption("shipping");
+  await p.getByRole("button",{name:/shipping flow/}).waitFor();
+  await p.getByText("Investigation sources").click();
+  await p.getByText(/src\/shipping/).waitFor();
+  await p.waitForURL(/pack=shipping/);
+  await p.reload();
+  await p.getByRole("button",{name:/shipping flow/}).waitFor();
+  await p.getByRole("button",{name:"Start lesson"}).click();
+  await p.getByText("Pack captured").waitFor();
+  assert.deepEqual(captured.track,{repositoryId:"store",trackId:"flow",packId:"shipping"});
   assert.deepEqual(errors, []);
   console.log(
     "Chrome verified teacher customization, startup audio, PR selection, material and scenario restoration, cue alignment, recovery, draft races, PTT release, controls, seek, streamed narration, voice commands, narrow layout and access failures",

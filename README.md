@@ -164,6 +164,14 @@ The first startup on an older database assigns a workspace and learner ID in SQL
 
 The local runtime binds the lesson, progress, asset and repository adapters to one profile at startup. Sharing the data directory shares that profile. Remote names support continuity across checkouts. They do not prove a Git hosting account has access. The app continues to rely on the local OS account and loopback connection.
 
+### Multi-learner integration harness
+
+The normal launch command still serves one local profile. For integration tests, `createApp(port, resolveSession)` accepts a trusted server-side resolver. Return a stable runtime per authenticated workspace and learner, or return `undefined` to deny the request. Keep the runtime alive for concurrent requests and background work. See [the synthetic two-learner test](tests/profiles.test.ts).
+
+`openProfile(root, principal, checkout, inference)` stores each identity in a separate SQLite and blob directory. Use a dedicated root. The checkout callback maps an authorized repository remote to its canonical path, returning `undefined` after revocation. The server selects the checkout for managed HEAD walkthroughs. Supply teaching and investigation adapters to enable inference. Managed sessions disable local PR discovery, voice, external context and diagnostics.
+
+This harness stays on loopback. Production hosting still needs session authentication, delegated repository access, shared durable storage and a service inference provider. Keep deployment credentials and provider integrations outside the core.
+
 ## Validation
 
 ```sh

@@ -17,8 +17,13 @@ export type TargetInput = {
   baseRef: string | null;
   headRef: string | null;
 };
-export type TrackSelection = { repositoryId: string; trackId: string };
+export type SourcePolicy = {
+  schemaVersion: 1;
+  investigate: {repository:string; paths:string[]}[];
+};
+export type TrackSelection = { packId?: string; repositoryId: string; trackId: string };
 export type LearningTrack = {
+  sources?: SourcePolicy;
   source?: "pinned-guides";
   id: string;
   title: string;
@@ -33,6 +38,7 @@ export type CatalogRepository = {
   tracks: LearningTrack[];
 };
 export type LessonTarget = {
+  knowledgePack?: {id:string;version:string};
   repositoryId?: string;
   deploymentExamples?: boolean;
   prTitle?: string;

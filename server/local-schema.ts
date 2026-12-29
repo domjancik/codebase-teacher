@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { LessonTarget } from "../shared/types";
 import {
-  bindLocalTarget,
+  ownerId, bindLocalTarget,
   legacyScope,
   practiceScope,
   type Principal,
@@ -22,7 +22,7 @@ function profile(db: DatabaseSync): Principal {
   return Object.freeze({ workspaceId: row.workspace, userId: row.learner });
 }
 
-function upgrade(db: DatabaseSync) {
+function upgrade(db: DatabaseSync, expected?: Principal) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS lessons (id TEXT PRIMARY KEY, state TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS assets (key TEXT PRIMARY KEY,digest TEXT NOT NULL,manifest TEXT NOT NULL);
@@ -34,8 +34,8 @@ function upgrade(db: DatabaseSync) {
     );
   `);
   db.prepare("INSERT INTO local_profile VALUES(1,?,?)").run(
-    randomUUID(),
-    randomUUID(),
+    expected?.workspaceId ?? randomUUID(),
+    expected?.userId ?? randomUUID(),
   );
   const p = profile(db);
   // Re-key only recognized practice rows. Preserve original lesson and answer JSON.
@@ -52,14 +52,16 @@ function upgrade(db: DatabaseSync) {
   db.exec("PRAGMA user_version=1");
 }
 
-export function migrateLocal(db: DatabaseSync): Principal {
+export function migrateLocal(db: DatabaseSync, expected?: Principal): Principal {
   db.exec("BEGIN IMMEDIATE");
   try {
     const version = db.prepare("PRAGMA user_version").get()!.user_version;
-    if (version === 0) upgrade(db);
+    if (version === 0) upgrade(db, expected);
     else if (version !== 1)
       throw Error("Unsupported local database version " + version);
     const principal = profile(db);
+    if (expected && ownerId(expected) !== ownerId(principal))
+      throw Error("Profile ownership mismatch.");
     db.exec("COMMIT");
     return principal;
   } catch (error) {

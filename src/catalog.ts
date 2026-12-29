@@ -3,12 +3,18 @@ import type { CatalogRepository } from "../shared/types";
 // Client-side view of GET /api/catalog. The backend owns the data; the UI
 // treats a missing or failing endpoint as "no catalog" and offers a custom
 // checkout only.
-export type Catalog = { repositories: CatalogRepository[] };
+export type Catalog = {
+  repositories: CatalogRepository[];
+  packs?: {links?:Record<string,string>; id:string; version:string; repositories:CatalogRepository[]}[];
+  managed?:boolean;
+};
 export const CUSTOM = "__custom__";
 export async function loadCatalog(): Promise<Catalog> {
   try {
     const c = await request<Partial<Catalog>>("catalog");
     return {
+      packs:Array.isArray(c?.packs) ? c.packs : undefined,
+      managed:c?.managed,
       repositories: Array.isArray(c?.repositories) ? c.repositories : [],
     };
   } catch {

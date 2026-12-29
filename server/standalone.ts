@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { principal } from "./store";
+
 
 export function standalone(port: number): RequestHandler {
   return (req, res, next) => {
@@ -14,7 +14,6 @@ export function standalone(port: number): RequestHandler {
       res.sendStatus(403);
       return;
     }
-    res.locals.principal = principal;
     next();
   };
 }

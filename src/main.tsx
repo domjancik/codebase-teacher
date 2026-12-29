@@ -198,7 +198,12 @@ function App() {
     const next = await request<Lesson>(url, body);
     if (version === navigation.current) enter(next);
   }
+  const linkLibrary = useRef<{catalog:Catalog; fallback:Record<string,string>} | undefined>(undefined);
   function update(next: Lesson) {
+    const id = next.target.track?.pack?.id ?? next.target.knowledgePack?.id;
+    const library = linkLibrary.current;
+    if (library && next.id !== current.current?.id)
+      setRepositoryLinks(id ? library.catalog.packs?.find(p=>p.id===id)?.links ?? {} : library.fallback);
     current.current = next;
     setLesson(next);
     setP(next.provider);
@@ -287,6 +292,7 @@ function App() {
       try {
         const [c, cat] = await Promise.all([request("config"), loadCatalog()]);
         if(!mounted)return;
+        linkLibrary.current = {catalog:cat,fallback:c.links ?? {}};
         setRepositoryLinks(c.links);
         setCatalog(cat);
         setInitial(c.target);
@@ -547,7 +553,7 @@ function App() {
         setPractice(Array.isArray(items) ? items : []);
     }
   }
-  function target(recommendation?: {repo:string; track:string}) {
+  function target(recommendation?: {repo:string; track:string; pack?:string}) {
     writeLocation({setup:"1", ...recommendation, revision:recommendation ? "head" : undefined},"push");
     disconnect();
     if (l?.active) void request(path("cancel"), {});
@@ -695,13 +701,13 @@ function App() {
   const advance = () => void act(() => teach("Continue"));
   const showRecap = () => void act(() => openPanel("recap"));
   const completed = checklist && !checklist.next;
-  const tracks = catalog.repositories.find(r => r.id === track?.repositoryId)?.tracks ?? [];
+  const tracks = (catalog.packs?.find(p=>p.id===track?.pack?.id)?.repositories ?? catalog.repositories).find(r => r.id === track?.repositoryId)?.tracks ?? [];
   const index = tracks.findIndex(t => t.id === track?.trackId);
   const recommended = tracks[index + 1] ?? tracks.find(t => t.id !== track?.trackId);
   const progressView=checklist && <LessonProgress key={l?.id} progress={checklist} busy={busy}
     summary={completed && l ? learningSummary(l,checklist.topics) : undefined}
     recommendation={recommended?.title}
-    chooseTrack={()=>target(recommended && track ? {repo:track.repositoryId,track:recommended.id} : undefined)}
+    chooseTrack={()=>target(recommended && track ? {repo:track.repositoryId,track:recommended.id,pack:track.pack?.id} : undefined)}
     advance={advance}/>;
   const micToggle = (
     <>
@@ -998,7 +1004,7 @@ function App() {
                       <button onClick={()=>act(()=>command("explain"))} aria-label="Explain it first"><BookOpen/>Explain</button>
                       <button onClick={()=>act(()=>command("skip"))}>Skip</button>
                     </>}
-                    <button className="inspectAction" disabled={busy||!!revises} title={draft.trim()?"Investigate your draft against pinned code":"Check the current topic against pinned code"} onClick={()=>act(()=>command("investigate",draft.trim()))}><Search/>Investigate</button>
+                    <button className="inspectAction" disabled={busy||!!revises||track?.sources?.investigate.length===0} title={track?.sources?.investigate.length===0?"No investigation sources for this track":draft.trim()?"Investigate your draft against pinned code":"Check the current topic against pinned code"} onClick={()=>act(()=>command("investigate",draft.trim()))}><Search/>Investigate</button>
                     {!!l.reportCount&&<button className="pastReports" title="Saved reports" aria-label={"Reports ("+l.reportCount+")"} disabled={busy||!!revises} onClick={()=>switchView("reports")}><FileText/>{l.reportCount}</button>}
                     {l.target.mode === "Explain" && (
                       <button className="advance" disabled={busy} onClick={completed ? showRecap : advance}

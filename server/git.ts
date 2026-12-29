@@ -1,5 +1,5 @@
 import { ensurePRCommits } from "./pr-fetch";
-import { course as courseFor, pack, repositories, remote } from "./pack";
+import { course as courseFor, packFor, remote } from "./pack";
 import { foundations } from "./foundations";
 import { realpath, access } from "node:fs/promises";
 import path from "node:path";
@@ -635,15 +635,16 @@ export async function investigateGit(
   query: string,
   signal: AbortSignal,
   needles: string[] = [],
+  allowedPaths: string[] = [],
 ) {
   const { checkout, head, repo } = target;
-  const { files } = await pinnedIndex(checkout, head, null, [], signal);
+  const { files } = await pinnedIndex(checkout, head, null, allowedPaths, signal);
   // Follow literal references in the pinned tree. Only files admitted by the
   // existing index and blob filters can become evidence.
   const hits = new Set<string>();
   if (needles.length) {
     const names = await command("git", gitArgs(checkout, "grep", "-IlzF",
-      ...needles.flatMap(n => ["-e", n]), head, "--"),
+      ...needles.flatMap(n => ["-e", n]), head, "--", ...allowedPaths),
       { signal, timeout: 20000, limit: 8000000, allowNoMatch: true });
     for (const entry of names.split("\0"))
       if (entry.startsWith(head + ":")) hits.add(entry.slice(head.length + 1));
@@ -708,7 +709,8 @@ export async function investigateGit(
     /release|version|bump|commit|deploy|image.tag|build|lint|scope/i.test(
       query,
     );
-  const hints = repositories.some(r=>remote(r)===repo) ? pack : undefined;
+  const pack = packFor(target);
+  const hints = pack?.repositories.some(r=>remote(r)===repo) ? pack : undefined;
   const paths = [...(hints?.releasePaths ?? []), ".github/workflows/ci.yml", ".github/workflows/deploy.yml", "package.json"];
   const score = (line: string) =>
     terms.reduce(

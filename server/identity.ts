@@ -31,6 +31,7 @@ export function requireOwner(p: Principal, t: LessonTarget) {
 export function practiceScope(t: LessonTarget) {
   return digest([
     "practice-v1",
+    ...(t.track?.packId ? [t.track.packId] : []),
     t.actor,
     t.repositoryId ?? localRepositoryId(t),
     t.track?.trackId,

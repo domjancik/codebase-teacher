@@ -15,6 +15,17 @@ const scene = z.strictObject({
   flow: z.array(flowStop).min(2),
 });
 const track = z.strictObject({
+  sources: z
+    .strictObject({
+      schemaVersion: z.literal(1),
+      investigate: z.array(
+        z.strictObject({
+          repository: id,
+          paths: z.array(relative).min(1),
+        }),
+      ),
+    })
+    .optional(),
   id,
   title: text,
   description: text,
@@ -89,6 +100,16 @@ export const packSchema = z
         if (t.id === "pull-request") fail("Reserved track " + key);
         unique(t.topics ?? [], key);
         unique(t.paths, key);
+        const rules = t.sources?.investigate ?? [];
+        unique(
+          rules.map((rule) => rule.repository),
+          key,
+        );
+        for (const rule of rules) {
+          if (!repos.includes(rule.repository))
+            fail("Unknown repository " + rule.repository);
+          unique(rule.paths, key);
+        }
         const intro = t.intro;
         for (const item of [
           ...(t.stages ?? []),

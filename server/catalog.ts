@@ -8,9 +8,11 @@ import type {
   TrackSelection,
 } from "../shared/types";
 
-import { pack, repositories } from "./pack";
+import { pack, packs, packFor, remote } from "./pack";
+import { runtime } from "./local-runtime";
+import type { Pack } from "./pack-schema";
 
-async function matches(checkout: string, repo: (typeof repositories)[number]) {
+async function matches(checkout: string, repo: Pack["repositories"][number]) {
   const names = (await git(checkout, "remote"))
     .trim()
     .split(/\s+/)
@@ -32,7 +34,10 @@ export async function investigationPeers(
   const directory =
     process.env.TEACHER_CHECKOUT_ROOT ?? path.resolve(root, "..");
   const found = [];
-  for (const repo of repositories) {
+  for (const repo of packFor(primary)?.repositories ?? []) {
+    const resolve = runtime().checkout;
+    const approved = resolve?.(remote(repo));
+    if (resolve && !approved) continue;
     if (
       !names.includes(repo.id) ||
       primary.repo.endsWith("/" + repo.id) ||
@@ -40,7 +45,7 @@ export async function investigationPeers(
     )
       continue;
     try {
-      const checkout = await realpath(path.join(directory, repo.id));
+      const checkout = await realpath(approved ?? path.join(directory, repo.id));
       if (checkout !== primary.checkout && (await matches(checkout, repo)))
         found.push({
           checkout,
@@ -53,15 +58,20 @@ export async function investigationPeers(
   return found;
 }
 
-export const investigationNames = repositories.map((r) => r.id);
+export const investigationNames = [...new Set([...packs.values()].flatMap(p=>p.repositories.map(r=>r.id)))];
 
 export async function catalog(
   directory = process.env.TEACHER_CHECKOUT_ROOT ?? path.resolve(root, ".."),
+  selected = pack,
 ): Promise<{ repositories: CatalogRepository[] }> {
+  const repositories = selected?.repositories ?? [];
   const available = await Promise.all(
     repositories.map(async (repo) => {
-      const candidates = [path.join(directory, repo.id)];
-      if (config.target.checkoutPath)
+      const resolve = runtime().checkout;
+      const approved = resolve?.(remote(repo));
+      if (resolve && !approved) return null;
+      const candidates = [approved ?? path.join(directory, repo.id)];
+      if (!resolve && config.target.checkoutPath)
         candidates.unshift(config.target.checkoutPath);
       for (const candidate of candidates) {
         try {
@@ -93,12 +103,13 @@ export async function catalog(
               system: repo.system,
               checkoutPath: checkout,
               tracks: tracks.map(
-                ({ id, title, description, paths, source }) => ({
+                ({ id, title, description, paths, source, sources }) => ({
                   id,
                   title,
                   description,
                   paths,
                   ...(source && { source }),
+                  ...(sources && !resolve && {sources}),
                 }),
               ),
             };
@@ -118,10 +129,14 @@ export async function applyTrack(
   target: LessonTarget,
   selection: TrackSelection,
 ) {
-  const repo = repositories.find((r) => r.id === selection.repositoryId);
+  const selected = selection.packId ? packs.get(selection.packId) : pack;
+  const repo = selected?.repositories.find((r) => r.id === selection.repositoryId);
   const chosen = repo?.tracks.find((t) => t.id === selection.trackId);
   if (!repo || !chosen) throw Error("Unknown repository or learning track.");
-  if (!(await matches(target.checkout, repo)))
+  const sources = chosen.sources ?? (runtime().checkout ? {
+    schemaVersion: 1 as const, investigate:[{repository:repo.id,paths:chosen.paths}],
+  } : undefined);
+  if ((sources && target.repo !== remote(repo)) || !(await matches(target.checkout, repo)))
     throw Error(
       "This learning track belongs to the " + repo.name + " repository.",
     );
@@ -132,8 +147,10 @@ export async function applyTrack(
     description: chosen.description,
     paths: chosen.paths,
     ...(chosen.source && { source: chosen.source }),
-    ...(pack && {
-      pack: { id: pack.id, version: pack.version },
+    ...(sources && {sources}),
+    ...(selected && {
+      ...(selected !== pack && {packId:selected.id}),
+      pack: { id: selected.id, version: selected.version },
       topics: chosen.topics,
       summary: chosen.summary,
     }),

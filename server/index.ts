@@ -1,7 +1,8 @@
 import { FetchRequired } from "./pr-fetch";
 import { requireOwner } from "./identity";
 import { defaultVoice, speechVoices } from "../shared/speech-voices";
-import { links, pack } from "./pack";
+import { links, linksFor, pack, packs, packFor, remote } from "./pack";
+import { fileURLToPath } from "node:url";
 import {configExamples,configTarget} from "./config-examples";
 import {configScene} from "../shared/config-examples";
 import { memory, memoryScope } from "./memory";
@@ -30,15 +31,18 @@ import {
   startTurn,
   resumeLesson,
   reopenInvestigation,
+  isRunning as live,
   switchProvider,
 } from "./lesson";
 import { diagnostics } from "./doctor";
 import { voiceAcknowledgment, connect, connectPlayback, hasLiveControl, recoverPlayback, closeVoice, previewSpeech, speechAudio } from "./voice";
 import { secret } from "./git";
-import { repositories, verifyLessonSources } from "./local-runtime";
+import { repositories, runtime, withRuntime, type Runtime, verifyLessonSources } from "./local-runtime";
 import { standalone } from "./standalone";
-const app = express(),
-  port = Number(process.env.PORT || 4317);
+export type SessionResolver = (request:express.Request) => Promise<Runtime | undefined>;
+
+export function createApp(port:number, resolve?:SessionResolver) {
+const app = express();
 app.disable("x-powered-by");
 app.use(standalone(port));
 app.use((req, res, next) => {
@@ -66,6 +70,16 @@ app.use((req, res, next) => {
   }
   next();
 });
+app.use("/api", async (req,res,next) => {
+  const profile = resolve ? await resolve(req) : runtime();
+  if (!profile || (resolve && !profile.checkout)) return res.sendStatus(401);
+  res.locals.principal = profile.store.principal;
+  res.locals.managed = !!profile.checkout;
+  if (profile.checkout && /^\/voice\//i.test(req.path)) return res.sendStatus(403);
+  if (profile.checkout && ["/diagnostics","/pull-requests"].includes(req.path.toLowerCase().replace(/\/+$/,"")))
+    return res.sendStatus(403);
+  withRuntime(profile,next);
+});
 app.get("/api/voice/preview/:voice", async (req, res) => {
   const voice = z.enum(speechVoices).parse(req.params.voice);
   const controller = new AbortController();
@@ -84,14 +98,20 @@ app.post("/api/pull-requests", async (req,res) => {
     res.status(503).json({error:"Couldn’t list PRs. Check the checkout and GitHub CLI sign-in, or enter a PR manually."});
   }
 });
-app.get("/api/catalog", async (_req, res) => res.json(await catalog()));
+app.get("/api/catalog", async (_req, res) => {
+  const library = await Promise.all([...packs.values()].map(async item=>({
+    id:item.id, version:item.version, links:runtime().checkout ? {} : linksFor(item), ...(await catalog(undefined,item)),
+  })));
+  res.json({repositories:library[0]?.repositories ?? [],
+    packs:library.filter(p=>p.repositories.length), managed:!!runtime().checkout});
+});
 app.get("/api/config", (_req, res) =>
   res.json({
-    target: config.target,
-    links,
-    pack: pack ? {id:pack.id, version:pack.version, schemaVersion:pack.schemaVersion} : null,
+    target: runtime().checkout ? {checkoutPath:null,baseRef:null,headRef:"HEAD",pr:null} : config.target,
+    links: runtime().checkout ? {} : links,
+    pack: pack && !runtime().checkout ? {id:pack.id, version:pack.version, schemaVersion:pack.schemaVersion} : null,
     provider: config.runner.provider,
-    voice: !!process.env.OPENAI_API_KEY,
+    voice: !runtime().checkout && !!process.env.OPENAI_API_KEY,
   }),
 );
 app.get("/api/diagnostics", async (req, res) =>
@@ -116,9 +136,10 @@ app.post("/api/lessons", async (req, res) => {
   const v = z
     .object({
       target: targetInput,
+      packId:z.string().optional(),
       fetchApproval: z.string().regex(/^[a-f0-9]{64}$/).optional(),
       track: z
-        .object({ repositoryId: z.string(), trackId: z.string() })
+        .object({ packId: z.string().optional(), repositoryId: z.string(), trackId: z.string() })
         .strict()
         .optional(),
       mode: z.enum(["Explain", "Teach-back", "Align a feature"]),
@@ -126,7 +147,16 @@ app.post("/api/lessons", async (req, res) => {
       audience: z.string().max(200).default("Developer"),
     })
     .parse(req.body);
-  const l = await newLesson(v.target, v.mode, v.provider, v.audience, v.track, v.fetchApproval);
+  const resolveCheckout = runtime().checkout;
+  if (resolveCheckout) {
+    const selected = v.track?.packId ? packs.get(v.track.packId) : pack;
+    const entry = selected?.repositories.find(r=>r.id===v.track?.repositoryId);
+    const approved = entry && resolveCheckout(remote(entry));
+    if (!approved || !entry?.tracks.some(t=>t.id===v.track?.trackId)) return res.sendStatus(403);
+    if (!runtime().inference) return res.sendStatus(503);
+    v.target.checkoutPath = approved;
+  }
+  const l = await newLesson(v.target, v.mode, v.provider, v.audience, v.track, v.fetchApproval, v.packId);
   startTurn(l.id, "", v.mode === "Explain" ? "explain" : "prepare");
   res.status(201).json(publicState(load(l.id)));
 });
@@ -136,6 +166,8 @@ router.use(async (req, res, next) => {
   const id = (req.params as { id: string }).id;
   const l = load(id);
   requireOwner(res.locals.principal, l.target);
+  if (res.locals.managed && /^\/(voice|speech)(\/|$)/i.test(req.path)) return res.sendStatus(403);
+  if (res.locals.managed && !runtime().inference && /^\/(turn|latest)\/*$/i.test(req.path)) return res.sendStatus(503);
   if (l.active && !live(l.id)) {
     l.active = null;
     l.state = "interrupted";
@@ -157,14 +189,13 @@ router.use(async (req, res, next) => {
   res.locals.id = id;
   next();
 });
-import { isRunning as live } from "./lesson";
 router.post("/config-examples", async (req,res)=>{
   const lesson=load(res.locals.id);
   const scene=lesson.board.find(s=>s.id===req.body?.scene);
   if(!scene || !configScene(lesson,scene)) return res.json([]);
   const target=await configTarget(lesson);
   if(!target) return res.json([]);
-  const examples=await configExamples(target,scene);
+  const examples=await configExamples(target,scene,packFor(lesson.target));
   if(examples.length && lesson.target.repo!==target.repo){
     const current=load(lesson.id);
     const saved=current.investigation?.pins.find(p=>p.repo===target.repo) ?? current.configPin;
@@ -196,10 +227,20 @@ router.get("/events", (req, res) => {
     seq: l.seq,
     turnId: l.active,
   });
-  events.on(id, send);
-  const pulse = setInterval(() => res.write(": alive\n\n"), 15000);
+  const profile = runtime();
+  const allowed = () => {
+    if (!profile.checkout) return true;
+    try {
+      const state = profile.store.lessons.load(id);
+      return [state.target,...state.investigation?.pins ?? [],state.configPin]
+        .every(pin=> !pin || profile.checkout!(pin.repo)===pin.checkout);
+    } catch { return false; }
+  };
+  const notify = (event: unknown) => allowed() ? send(event) : res.end();
+  const stream = events.on(id, notify);
+  const pulse = setInterval(() => allowed() ? res.write(": alive\n\n") : res.end(), 15000);
   req.on("close", () => {
-    events.off(id, send);
+    stream.off(id, notify);
     clearInterval(pulse);
   });
 });
@@ -329,7 +370,8 @@ router.post("/latest", async (_req, res) => {
     l.target.mode,
     l.provider,
     l.target.audience,
-    l.target.track?.trackId === "pull-request" ? undefined : l.target.track,
+    l.target.track?.trackId === "pull-request" ? undefined : l.target.track && {...l.target.track,packId:l.target.track.pack?.id},
+    undefined, l.target.knowledgePack?.id,
   );
   startTurn(n.id, "", n.target.mode === "Explain" ? "explain" : "prepare");
   res.json(publicState(load(n.id)));
@@ -397,6 +439,11 @@ app.use(
     _next: express.NextFunction,
   ) => {
     if (res.headersSent || res.destroyed) return;
+    if (resolve) {
+      const missing = err instanceof Error && err.message === "Lesson not found.";
+      res.status(missing ? 404 : 403).json({error:missing ? "Lesson not found." : "Request unavailable for this profile."});
+      return;
+    }
     if (err instanceof FetchRequired) {
       res.status(409).json({error: err.message, fetchApproval: err.approval});
       return;
@@ -411,6 +458,11 @@ app.use(
     });
   },
 );
-app.listen(port, "127.0.0.1", () =>
+return app;
+}
+
+const port = Number(process.env.PORT || 4317);
+if (process.argv[1] === fileURLToPath(import.meta.url))
+createApp(port).listen(port, "127.0.0.1", () =>
   console.log("Codebase Teacher · http://127.0.0.1:" + port),
 );

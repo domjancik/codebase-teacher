@@ -74,7 +74,7 @@ type StartAudio = "text" | "listen" | "talk";
 export function Target({
   hasVoice,
   initial,
-  catalog,
+  catalog: library,
   provider,
   onProvider,
   onStart,
@@ -91,7 +91,11 @@ export function Target({
     catch { return "text"; }
   });
   const [link]=useState(()=>new URLSearchParams(location.search));
-  const requested=link.get("repo");
+  const [packId,setPackId] = useState(() => library.packs?.find(p=>p.id===link.get("pack"))?.id ?? library.packs?.[0]?.id);
+  const selected = library.packs?.find(p=>p.id===packId);
+  const catalog = selected ?? library;
+  const managed = library.managed;
+  const requested=managed && link.get("repo")===CUSTOM ? null : link.get("repo");
   const startRepo=requested===CUSTOM||catalog.repositories.some(r=>r.id===requested)
     ? requested! : initialRepository(initial,catalog);
   const startTrack=link.get("track");
@@ -101,7 +105,7 @@ export function Target({
   const [repoId, setRepoId] = useState(startRepo),
     [trackId, setTrackId] = useState(() => {
       const repo = catalog.repositories.find(r=>r.id===startRepo);
-      if(startTrack==="all")return "";
+      if(!managed && startTrack==="all")return "";
       return repo?.tracks.find(t=>t.id===startTrack)?.id ?? repo?.tracks[0]?.id ?? "";
     }),
     [selectedPR, pickPR] = useState<PullSuggestion>(),
@@ -111,7 +115,7 @@ export function Target({
     [head, setHead] = useState(initial.headRef ?? ""),
     [refs, setRefs] = useState(!linkedPR && !!(initial.baseRef || initial.pr && initial.headRef)),
     [rev, setRev] = useState<Revision>(
-      startRevision==="pr" || startRevision==="head" || startRevision==="ref" ? startRevision : fresh
+      managed ? "head" : startRevision==="pr" || startRevision==="head" || startRevision==="ref" ? startRevision : fresh
         ? "head"
         : initial.headRef && !initial.pr && !initial.baseRef
           ? "ref"
@@ -141,12 +145,12 @@ export function Target({
           : "HEAD";
   useEffect(()=>{
     if(new URLSearchParams(location.search).has("setup"))
-      writeLocation({repo:repoId,track:rev==="pr" ? "pull-request" : track?.id??"all",mode,revision:rev,
+      writeLocation({pack:packId,repo:repoId,track:rev==="pr" ? "pull-request" : track?.id??"all",mode,revision:rev,
         pr:rev==="pr" && repo && /^[1-9]\d*$/.test(pr) ? pr : undefined});
-  },[repoId,track?.id,mode,rev,pr]);
-  function chooseRepository(id: string) {
+  },[packId,repoId,track?.id,mode,rev,pr]);
+  function chooseRepository(id: string, available:Catalog = catalog) {
     setRepoId(id);
-    const next = catalog.repositories.find((r) => r.id === id);
+    const next = available.repositories.find((r) => r.id === id);
     setTrackId(next?.tracks[0]?.id ?? "");
     setRefs(false);
     setPR("");
@@ -203,6 +207,7 @@ export function Target({
           }
           try {
             const payload = {
+              packId: repo && !track ? packId : undefined,
               target: {
                 checkoutPath: repo ? repo.checkoutPath : checkout,
                 pr: rev === "pr" && pr.trim() ? selectedPR?.url ?? pr.trim() : null,
@@ -216,7 +221,7 @@ export function Target({
               },
               track:
                 repo && track
-                  ? { repositoryId: repo.id, trackId: track.id }
+                  ? { repositoryId: repo.id, trackId: track.id, packId }
                   : undefined,
               mode,
               provider,
@@ -247,6 +252,22 @@ export function Target({
           <h1>
             Choose your target<span>.</span>
           </h1>
+          {!!library.packs?.length && <section className="step">
+            <h2>Cartridge <span>lesson library</span></h2>
+            <span className="selectWrap">
+              <select aria-label="Cartridge" value={packId} disabled={busy || library.packs.length===1}
+                onChange={e=>{
+                  const next=library.packs!.find(p=>p.id===e.target.value)!;
+                  setPackId(next.id);
+                  chooseRepository(next.repositories[0]?.id ?? CUSTOM,next);
+                  setRev("head");
+                  setHead("");
+                  setBase("");
+                }}>
+                {library.packs.map(p=><option key={p.id} value={p.id}>{p.id} · v{p.version}</option>)}
+              </select><ChevronDown size={16}/>
+            </span>
+          </section>}
           <div className="pickRow">
             <section className="step">
               <h2>
@@ -273,13 +294,13 @@ export function Target({
                       ))}
                     </optgroup>
                   ))}
-                  <optgroup label="Elsewhere">
+                  {!managed && <optgroup label="Elsewhere">
                     <option value={CUSTOM}>Custom checkout…</option>
-                  </optgroup>
+                  </optgroup>}
                 </select>
                 <ChevronDown size={16} />
               </span>
-              {repo ? (
+              {managed ? (!repo && <p>No available tracks for this profile.</p>) : repo ? (
                 <p className="checkoutPath">
                   <FolderGit2 size={13} />
                   <code>{repo.checkoutPath}</code>
@@ -308,7 +329,7 @@ export function Target({
                     ["pr", "Pull request"],
                     ["ref", "Other ref"],
                   ] as const
-                ).map(([id, label]) => (
+                ).filter(([id])=>!managed || id==="head").map(([id, label]) => (
                   <button
                     type="button"
                     key={id}
@@ -420,7 +441,7 @@ export function Target({
                     </div>
                   </div>
                 ))}
-                <div className="group">
+                {!managed && <div className="group">
                   <h3>No scope</h3>
                   <div className="groupRows">
                     <button
@@ -432,12 +453,17 @@ export function Target({
                       Whole repository
                     </button>
                   </div>
-                </div>
+                </div>}
               </div>
               <div className="about">
                 {track ? (
                   <>
                     <p>{track.description}</p>
+                    {track.sources && <details><summary>Investigation sources</summary>
+                      {track.sources.investigate.length ? track.sources.investigate.map(r=>
+                        <p key={r.repository}><b>{r.repository}</b> · {r.paths.join(", ")}</p>
+                      ) : <p>Investigation is disabled for this track.</p>}
+                    </details>}
                     <ul aria-label="Track paths">
                       {track.paths.map((p) => (
                         <li key={p}>{p}</li>
@@ -505,7 +531,7 @@ export function Target({
                   <Icon size={15}/>{label}
                 </button>)}
             </div>}
-            <button className="primary" disabled={busy}>
+            <button className="primary" disabled={busy || !!managed && !track}>
               {busy ? "Pinning sources…" : audio === "talk" ? "Start with mic" : "Start lesson"}
               <ArrowRight size={16} />
             </button>

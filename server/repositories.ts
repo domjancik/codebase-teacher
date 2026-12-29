@@ -35,6 +35,7 @@ export interface RepositorySource {
     query: string,
     signal: AbortSignal,
     needles?: string[],
+    allowedPaths?: string[],
   ): Promise<(EvidenceRef & { repository: string })[]>;
   files(
     target: LessonTarget,
@@ -43,29 +44,37 @@ export interface RepositorySource {
   pulls(checkout: string, state: "open" | "merged"): Promise<PullSuggestion[]>;
 }
 
-export function localRepositories(owner: Principal): RepositorySource {
+export function localRepositories(owner: Principal, checkout?: (remote:string) => string | undefined): RepositorySource {
+  function check(target:LessonTarget) {
+    requireOwner(owner,target);
+    if (checkout && checkout(target.repo) !== target.checkout) throw Error("Repository access denied.");
+  }
   return {
     async pin(input, mode, audience, fetchApproval) {
-      return bindLocalTarget(owner, await git.pin(input, mode, audience, undefined, fetchApproval));
+      if (checkout && (input.pr || input.baseRef || input.headRef !== "HEAD" || fetchApproval))
+        throw Error("Only approved HEAD walkthroughs are enabled.");
+      const target = bindLocalTarget(owner, await git.pin(input, mode, audience, undefined, fetchApproval));
+      check(target);
+      return target;
     },
     async authorize(targets, signal) {
       signal?.throwIfAborted();
-      for (const target of targets) requireOwner(owner, target);
+      for (const target of targets) check(target);
     },
     async verifyAccess(target, signal) {
-      requireOwner(owner, target);
+      check(target);
       await git.verifyAccess(target, signal);
     },
     async evidence(target, ...args) {
-      requireOwner(owner, target);
+      check(target);
       return git.evidence(target, ...args);
     },
     async investigate(target, ...args) {
-      requireOwner(owner, target);
+      check(target);
       return git.investigateGit(target, ...args);
     },
     async files(target, directory) {
-      requireOwner(owner, target);
+      check(target);
       const rows = await git.git(
         target.checkout,
         "ls-tree",
@@ -81,12 +90,12 @@ export function localRepositories(owner: Principal): RepositorySource {
         return [
           {
             path,
-            read: () => git.git(target.checkout, "cat-file", "blob", blob),
+            read: () => { check(target); return git.git(target.checkout, "cat-file", "blob", blob); },
           },
         ];
       });
     },
-    pulls: pullSuggestions,
+    pulls: checkout ? async () => {throw Error("Pull requests unavailable.");} : pullSuggestions,
   };
 }
 

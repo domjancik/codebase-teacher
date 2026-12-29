@@ -54,6 +54,18 @@ test("seed migration preserves identity and topics, validates references and is 
     /Unknown repository/,
   );
   assert.throws(() => parsePack({ ...data, command: "test" }));
+  const withSources = (investigate:unknown[],schemaVersion=1) => parsePack({
+    ...data,repositories:[{...data.repositories[0],tracks:[{
+      ...data.repositories[0].tracks[0],sources:{schemaVersion,investigate},
+    }]}],
+  });
+  const rule={repository:"demo",paths:["cart"]};
+  assert.deepEqual(withSources([rule]).repositories[0].tracks[0].sources?.investigate,[rule]);
+  assert.throws(()=>withSources([rule,rule]),/Duplicate/);
+  assert.throws(()=>withSources([{...rule,repository:"missing"}]),/Unknown repository/);
+  assert.throws(()=>withSources([{...rule,paths:["../other"]}]));
+  assert.throws(()=>withSources([{...rule,paths:[]}]));
+  assert.throws(()=>withSources([],2));
   for (const unsafe of [
     "../bad",
     "src/../bad",

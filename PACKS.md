@@ -21,7 +21,13 @@ npm run test:tracks
 npm run dev
 ```
 
-Install validates the complete file, then replaces the ignored `teacher.pack.local.json` snapshot atomically. Restart the server after an install. The original pack stays in its own repository. Reinstall an earlier Git revision to roll back. The server loads one pack at startup. An explicit environment variable `TEACHER_PACK=/absolute/path/to/pack.json` selects another file. Set `TEACHER_PACK=` in the shell to disable packs. The local config endpoint reports the active ID and both versions.
+Install validates the complete file, then replaces the ignored `teacher.pack.local.json` snapshot atomically. Restart the server after an install. The original pack stays in its own repository. Reinstall an earlier Git revision to roll back. The server loads the installed file as the default. Set `TEACHER_PACK` to override that file. Add packs with unique IDs through a JSON array of file paths in `TEACHER_PACKS`. Set both variables to empty strings for a custom checkout only.
+
+```sh
+TEACHER_PACKS='["../extra-lessons/pack.json"]' npm run dev
+```
+
+Choose a **Cartridge** in setup to switch collections. Setup links remember the pack ID. Lessons retain the pack ID and release. Keep the same default pack across upgrades to preserve legacy practice keys. Additional tracked courses include their pack ID in practice history.
 
 Place clones under `TEACHER_CHECKOUT_ROOT/<repository id>`. The root defaults to the parent of the app. The catalog checks Git remotes and lists tracks whose paths exist at HEAD. A guide track requires its first path. Repositories with empty track lists can participate in investigations. The app never clones a repository from a pack. Install only packs you trust. Related repositories may supply evidence to the configured teaching provider.
 
@@ -36,6 +42,24 @@ Place clones under `TEACHER_CHECKOUT_ROOT/<repository id>`. The root defaults to
 - `links` maps additional repository names to GitHub owners. `relations` associates keywords with groups of catalog repositories for investigation. `releasePaths` and `releaseHints` prioritize relevant deployment files and lines.
 - Optional `deployment` enables the Helm examples integration for `sources`. It looks in the configured `repository` under `regions/<region>/<dev|stage|prod>/services/<service>/values.yaml` and displays selected image and autoscaling fields.
 
+## Track source policy
+
+A track’s `paths` scope the initial lesson. Add this optional `sources` object to the track to specify the full list of repository paths available for investigation. Use repository IDs declared in the same pack and literal checkout-relative paths.
+
+```json
+{
+  "schemaVersion": 1,
+  "investigate": [
+    { "repository": "store", "paths": ["src/orders", "docs/orders.md"] },
+    { "repository": "delivery", "paths": ["config/test"] }
+  ]
+}
+```
+
+Include guide paths in this list to compare them with implementation. Name a peer in the question or configure a relation to trigger its lookup. An empty list disables investigation. The policy applies to fresh Git searches and reused excerpts. With an explicit policy the app skips external context and automatic deployment examples. Verified findings can return to the main lesson. Earlier conversation remains available to the investigator.
+
+Standalone tracks that omit the policy keep their existing discovery behavior. Managed profiles default to the track paths in the primary repository. The server checks the learner’s grants separately. Policies scope lesson retrieval. They cannot grant access or replace a repository permission check.
+
 ## Upgrades
 
 Version 1 uses `topics`. The version 0 seed format used `outline` on each track. Loading a v0 seed upgrades it in memory. To write a new validated file, run the following command.
@@ -46,4 +70,4 @@ npm run pack:tool -- migrate ../my-lessons/pack.json ../my-lessons/v1.json
 
 Migration refuses to overwrite a destination. Compare the files, commit the new version in the private repository, and install it. Missing or unknown format versions stop loading. Future schema changes should add a version-specific parser, a deterministic conversion and tests for round trips and rejected data.
 
-Lessons retain their pinned revision, track scope, checklist, summary and pack identity. Existing lessons from before packs receive the matching curriculum on load when the remote and track match. The next normal save persists it. A different pack release skips version-specific stages and scripted introductions for saved lessons. Start a new lesson for updated content. Repository discovery, links and investigation rules follow the active installation. Keep separate learner databases with `TEACHER_DATA_DIR` when switching organizations.
+Lessons retain their pinned revision, track scope, checklist, summary and pack identity. Existing lessons from before packs receive the matching curriculum on load when the remote and track match. The next normal save persists it. A different pack release skips version-specific stages and scripted introductions for saved lessons. Start a new lesson for updated content. Pack-specific searches require the matching installed release. A saved track retains its source policy. Keep separate learner databases with `TEACHER_DATA_DIR` when switching organizations.

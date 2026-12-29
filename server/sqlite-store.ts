@@ -21,7 +21,7 @@ import type { Lesson } from "../shared/types";
 import { isSavedRecap } from "./recap";
 
 // Standalone has one owner per database and blob directory.
-export function openLocalStore(data: string): {
+export function openLocalStore(data: string, expected?: Principal): {
   principal: Principal;
   lessons: LessonStore;
   progress: ProgressStore;
@@ -34,7 +34,7 @@ export function openLocalStore(data: string): {
   const principal = (() => {
     try {
       db.exec("PRAGMA busy_timeout=5000");
-      const owner = migrateLocal(db);
+      const owner = migrateLocal(db, expected);
       db.exec("PRAGMA journal_mode=WAL");
       return owner;
     } catch (error) {

@@ -1,6 +1,6 @@
 import { investigationContext } from "./investigation-context";
 import { matchesPin } from "./continuity";
-import { pack, repositories, remote } from "./pack";
+import { packFor, remote } from "./pack";
 import { z } from "zod";
 import type {
   Lesson,
@@ -10,7 +10,7 @@ import type {
 import { evidenceBasis } from "../shared/evidence";
 import { investigationNames, investigationPeers } from "./catalog";
 import { secret } from "./git";
-import { repositories as source } from "./local-runtime";
+import { repositories as source, runtime } from "./local-runtime";
 import { structuredCommand, parseResult, jsonSchema } from "./runner";
 
 const { pin, investigate: investigateGit, verifyAccess } = source;
@@ -154,7 +154,17 @@ export async function investigate(
   const context = investigationContext(l, request);
   const { messages, query, refs, claims, selected: active } = context;
   const advice = wantsProposals(request);
-  const names = investigationNames.filter(
+  const pack = packFor(l.target);
+  const repositories = pack?.repositories ?? [];
+  const rules = l.target.track?.sources?.investigate;
+  const paths = (repo:string) => {
+    const entry = repositories.find(r=>remote(r)===repo);
+    return rules?.find(rule=>rule.repository===entry?.id)?.paths;
+  };
+  const permits = (repo:string, path:string) => !rules || paths(repo)?.some(
+    p=>path===p || path.startsWith(p.replace(/\/$/,"")+"/"));
+  const repoNames = repositories.map(r=>r.id);
+  const names = repoNames.filter(
     (name) =>
       new RegExp("\\b" + name + "\\b", "i").test(request) ||
       [...request.matchAll(/\b([\w-]+-)\*/gi)].some(m=>name.startsWith(m[1].toLowerCase())),
@@ -168,7 +178,9 @@ export async function investigate(
     }
   }
   const short = (repo: string) => repo.split("/").at(-1)!;
-  const needed = [...new Set([...names, ...thread.missing])].filter(
+  const requested = [...new Set([...names, ...thread.missing])];
+  const excluded = requested.filter(name=>rules && !rules.some(r=>r.repository===name));
+  const needed = requested.filter(name=>!excluded.includes(name)).filter(
     (name) => !thread.pins.some((p) => short(p.repo) === name),
   );
   if (l.configPin && needed.includes(short(l.configPin.repo))) {
@@ -198,6 +210,7 @@ export async function investigate(
     (name) => !thread.pins.some((p) => short(p.repo) === name),
   );
   const selected = thread.pins.filter((p) => {
+    if (rules && !paths(p.repo)?.length) return false;
     const name = short(p.repo);
     if (
       new RegExp(
@@ -209,7 +222,7 @@ export async function investigate(
     )
       return false;
     return (
-      !investigationNames.some(id=>new RegExp("\\b(?:only (?:use |check |read )?"+id+"|"+id+" only)\\b","i").test(request)) || names.includes(name)
+      !repoNames.some(id=>new RegExp("\\b(?:only (?:use |check |read )?"+id+"|"+id+" only)\\b","i").test(request)) || names.includes(name)
     );
   });
   async function verify() {
@@ -219,10 +232,11 @@ export async function investigate(
   const unknowns = thread.missing.map(
     (name) => name + " has no matching local checkout with a readable HEAD.",
   );
+  if (excluded.length) unknowns.push("Some requested repositories are outside this track’s source policy.");
   async function search(text: string, terms: string[] = []) {
     await verify();
     const groups = await Promise.all(
-      selected.map((t) => investigateGit(t, text, signal, terms)),
+      selected.map((t) => investigateGit(t, text, signal, terms, paths(t.repo))),
     );
     // Interleave repositories so a large primary cannot crowd out its peers.
     return Array.from({ length: 14 }, (_, i) =>
@@ -239,6 +253,7 @@ export async function investigate(
     .flatMap((e) => {
       const ref = { ...e, repository: e.repository ?? l.target.repo };
       if (
+        !permits(ref.repository,e.path) ||
         (!refs.has(e.id) && e.kind !== "guide") ||
         !["current", "historical"].includes(e.freshness) ||
         !selected.some((t) => matchesPin(ref, t))
@@ -256,7 +271,7 @@ export async function investigate(
     : thread.reports;
   const sources = mergeInvestigationSources(
     distinctSources([...lessonSources, ...hits.slice(0, 36)]),
-    prior,
+    rules ? prior.map(r=>({...r,sources:r.sources.filter(e=>permits(e.repository,e.path))})) : prior,
     selected,
     request,
   );
@@ -330,15 +345,14 @@ export async function investigate(
         }),
       ),
     };
-    const raw = await structuredCommand(
-      l.provider,
-      jsonSchema(shape),
-      instructions + "\n" + task + "\n" + JSON.stringify(input),
-      signal,
-      { deep: true },
-    );
+    const prompt = instructions + "\n" + task + "\n" + JSON.stringify(input);
+    const inference = runtime().inference;
+    if (runtime().checkout && !inference) throw Error("Missing investigation adapter.");
+    const raw = inference
+      ? await inference.investigate(l.provider,jsonSchema(shape),prompt,signal)
+      : parseResult(l.provider,await structuredCommand(l.provider,jsonSchema(shape),prompt,signal,{deep:true}));
     signal.throwIfAborted();
-    const data = shape.parse(parseResult(l.provider, raw));
+    const data = shape.parse(raw);
     if (secret(JSON.stringify(data))) throw Error("Sensitive result withheld.");
     return data;
   }
