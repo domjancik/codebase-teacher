@@ -2,6 +2,10 @@
 
 Run a private lesson on a local Git checkout. The teacher cites the pinned source, listens to a complete explanation, and checks the learner’s account against the same revision. A local SQLite database keeps the conversation and board together when you switch between Codex and Claude.
 
+![Explain mode follows a photo from upload through a queue to a thumbnail worker. The teacher highlights the queue on the board.](docs/images/photo-flow.png)
+
+*In this fictional gallery app, why does the browser get a `202` response before the thumbnail appears? [Try explaining it from the code](#work-through-a-lesson).*
+
 ## Run locally
 
 Use Node.js 22.16 or newer, npm, Git, and at least one signed-in teaching CLI. The adapters have been exercised with Codex CLI 0.177.4 and Claude Code 2.1.341. They depend on those CLIs’ headless structured-output and isolation flags.
@@ -55,6 +59,10 @@ The teacher uses recent successes to move ahead. A returning lesson can open wit
 Everyone using the same local data directory shares one learner profile. Practice follows the learner, repository, track and PR or comparison base. Two clones with the same normalized remote share practice. Repositories with no recognized remote use the resolved checkout path. Existing lessons still open against their original checkout. The teacher uses a record only when its source still matches the pinned revision. The local SQLite database stores the skill, question, source reference, outcome and time. The selected teaching runner receives a summary for personalization. The practice log stays out of recap exports.
 
 ## Work through a lesson
+
+![Teach-back in dark mode. The learner thinks the thumbnail is ready, and the teacher asks which function creates it. The board shows upload and makePreview side by side with the chat.](docs/images/photo-code.png)
+
+In the gallery example, follow the second `await` in `upload`. The teacher asks you to identify what finishes before the response and what happens later.
 
 Select **Turn 4 of 12** (for example) to browse the conversation by prompt and reply. Use the arrows to move one turn at a time. While reading earlier turns, select the floating down arrow to jump to the latest message and resume following the teacher.
 
