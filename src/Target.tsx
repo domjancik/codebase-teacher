@@ -73,6 +73,7 @@ type StartAudio = "text" | "listen" | "talk";
 
 export function Target({
   hasVoice,
+  microphone = hasVoice,
   initial,
   catalog: library,
   provider,
@@ -84,6 +85,7 @@ export function Target({
   provider: Provider;
   onProvider: (p: Provider) => void;
   hasVoice: boolean;
+  microphone?: boolean;
   onStart: (l: Lesson, audio: StartAudio, context?: AudioContext) => void;
 }) {
   const [audio, setAudio] = useState<StartAudio>(() => {
@@ -525,7 +527,7 @@ export function Target({
                 ["text", "Text", MessageCircle, "Read and type with audio off"],
                 ["listen", "Listen only", Headphones, "Hear the teacher and type your replies. Microphone off."],
                 ["talk", "Talk", Mic, "Start hands-free voice with your microphone"],
-              ] as const).map(([id, label, Icon, hint]) =>
+              ] as const).filter(([id]) => id !== "talk" || microphone).map(([id, label, Icon, hint]) =>
                 <button type="button" key={id} disabled={busy} title={hint}
                   aria-pressed={audio === id} onClick={() => setAudio(id)}>
                   <Icon size={15}/>{label}

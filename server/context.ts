@@ -70,6 +70,8 @@ export async function contextQuery(
   }
   const env = { ...workerEnv(), ...extra } as Record<string, string>;
   delete env.OPENAI_API_KEY;
+  delete env.TEACHER_SERVICE_TOKEN_FILE;
+  delete env.TEACHER_SERVICE_ORIGIN;
   const transport = new StdioClientTransport({
     command: executable,
     args,

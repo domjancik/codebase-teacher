@@ -59,6 +59,8 @@ export const config = configSchema.parse({
 export function workerEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   delete env.OPENAI_API_KEY;
+  delete env.TEACHER_SERVICE_TOKEN_FILE;
+  delete env.TEACHER_SERVICE_ORIGIN;
   for (const key of Object.keys(env))
     if (/^(GIT_|GH_REPO$|NODE_OPTIONS$|CLAUDECODE$)/.test(key)) delete env[key];
   return {

@@ -136,6 +136,9 @@ function App() {
     [catalog, setCatalog] = useState<Catalog>({ repositories: [] }),
     [provider, setP] = useState<Provider>("codex"),
     [hasVoice, setHasVoice] = useState(false),
+    [microphone, setMicrophone] = useState(false),
+    [companion, setCompanion] = useState<string>(),
+    [snapshot, setSnapshot] = useState<{ lesson: string; message: string; pending: boolean }>(),
     [setup, setSetup] = useState(true),
     [tab, setTab] = useState("board"),
     [openScene, setOpenScene] = useState<{ id: string } | null>(null),
@@ -298,6 +301,8 @@ function App() {
         setInitial(c.target);
         setP(c.provider);
         setHasVoice(c.voice);
+        setMicrophone(c.microphone ?? c.voice);
+        setCompanion(c.companion);
         window.addEventListener("popstate",navigate);
         await restoreLocation();
       } catch (e) {
@@ -723,7 +728,7 @@ function App() {
         <span>{listenOnly ? "Stop audio" : "Listen only"}</span>
       </button>
     )}
-    {!listenOnly && <button
+    {!listenOnly && microphone && <button
       className="micAction"
       aria-label={voiceStatus ? "Disconnect microphone" : "Connect microphone"}
       title={voiceStatus ? "Disconnect microphone" : "Connect microphone"}
@@ -846,6 +851,7 @@ function App() {
           catalog={catalog}
           provider={provider}
           onProvider={setP}
+          microphone={microphone}
           hasVoice={hasVoice}
           onStart={(lesson, audio, context) => {
             enter(lesson);
@@ -1391,7 +1397,22 @@ function App() {
                   {l.card.suggestion && <button className="outline" onClick={()=>setEditingRecap(true)}>Review suggested additions</button>}
                 <details className="practice">
                   <summary>Learning memory · {practice.length} {practice.length===1?"topic":"topics"} · {practice.filter(c=>c.due<=Date.now()).length} due</summary>
-                  <p>Private to this local profile. Review dates follow your answers. Forget removes the topic from future practice across this track.</p>
+                  {companion && <div>
+                    <p>Save a snapshot to {companion} with opaque topic IDs, recall counts and review dates. Local edits and forgetting a topic leave the snapshot unchanged until you replace or delete it.</p>
+                    {(["save", "delete"] as const).map(action => <button key={action} className="outline"
+                      disabled={snapshot?.pending || !!l.active}
+                      onClick={async () => {
+                        setSnapshot({ lesson: l.id, message: "Updating…", pending: true });
+                        try {
+                          await request(path("practice/snapshot"), { action });
+                          setSnapshot({ lesson: l.id, message: action === "save" ? "Snapshot saved." : "Snapshot deleted.", pending: false });
+                        } catch {
+                          setSnapshot({ lesson: l.id, message: "Could not update snapshot. Check your service sign-in.", pending: false });
+                        }
+                      }}>{action === "save" ? "Save snapshot" : "Delete remote snapshot"}</button>)}
+                    {snapshot?.lesson === l.id && <p role="status">{snapshot.message}</p>}
+                  </div>}
+                  <p>Lesson content stays in this local profile. Review dates follow your answers. Forget removes the topic from future practice across this track.</p>
                   {!practice.length && <p>Explain a step in your own words to start building your review list.</p>}
                   {practice.map(c=><article className="concept" key={c.id}>
                     <h3>{c.topic}</h3>

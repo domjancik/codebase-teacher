@@ -1,3 +1,4 @@
+import { companionOrigin, narration, serviceToken } from "./companion";
 import { scoped } from "./local-runtime";
 import { defaultVoice, type SpeechVoice } from "../shared/speech-voices";
 import { decideAcknowledgment } from "./acknowledgment";
@@ -41,7 +42,7 @@ export function closeVoice(id: string, token?: string) {
   if (current && (!token || current.token === token)) current.close();
 }
 export function connectPlayback(id: string, token: string) {
-  key();
+  if (companionOrigin()) serviceToken(); else key();
   closeVoice(id);
   playback().set(id, {token});
   return { listenOnly: true };
@@ -51,7 +52,7 @@ export function hasLiveControl(id: string, token: string) {
   return session?.token === token && session.socket.readyState === WebSocket.OPEN;
 }
 export function recoverPlayback(id:string, token:string) {
-  key();
+  if (companionOrigin()) serviceToken(); else key();
   const owner=playback().get(id)?.token ?? pending().get(id);
   if (owner && owner!==token) return {replaced:true};
   if (!owner) playback().set(id,{token});
@@ -260,10 +261,11 @@ export function previewSpeech(voice: SpeechVoice, signal: AbortSignal) {
 async function renderSpeechPart(input: string, signal: AbortSignal, k: string, metadata: object, voice: SpeechVoice) {
   const cached = cachedBytes(k);
   if (cached) return [cached];
-  const r = await fetch("https://api.openai.com/v1/audio/speech", {
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(40000)]);
+  const r = companionOrigin() ? await narration(input, voice, timeout) : await fetch("https://api.openai.com/v1/audio/speech", {
     method: "POST",
     headers: { Authorization: "Bearer " + key(), "Content-Type": "application/json" },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(40000)]),
+    signal: timeout,
     body: JSON.stringify({model: "gpt-4o-mini-tts", voice, input, response_format: "mp3"}),
   });
   if (!r.ok || !r.body) throw Error("Speech rendering unavailable (HTTP " + r.status + ").");

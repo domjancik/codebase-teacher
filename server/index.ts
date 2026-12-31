@@ -1,5 +1,6 @@
 import { FetchRequired } from "./pr-fetch";
 import { requireOwner } from "./identity";
+import { companionOrigin, shareProgress } from "./companion";
 import { defaultVoice, speechVoices } from "../shared/speech-voices";
 import { links, linksFor, pack, packs, packFor, remote } from "./pack";
 import { fileURLToPath } from "node:url";
@@ -112,7 +113,9 @@ app.get("/api/config", (_req, res) =>
     links: runtime().checkout ? {} : links,
     pack: pack && !runtime().checkout ? {id:pack.id, version:pack.version, schemaVersion:pack.schemaVersion} : null,
     provider: config.runner.provider,
-    voice: !runtime().checkout && !!process.env.OPENAI_API_KEY,
+    voice: !runtime().checkout && !!(companionOrigin() || process.env.OPENAI_API_KEY),
+    microphone: !runtime().checkout && !!process.env.OPENAI_API_KEY,
+    companion: !runtime().checkout && companionOrigin(),
   }),
 );
 app.get("/api/diagnostics", async (req, res) =>
@@ -300,6 +303,13 @@ function practiceSummary(l: ReturnType<typeof load>) {
     ({id,topic,skill,due,lastRecall,recalls,result,path,at}));
 }
 router.get("/practice", (_req,res)=>res.json(practiceSummary(load(res.locals.id))));
+router.post("/practice/snapshot", async (req, res) => {
+  if (res.locals.managed || !companionOrigin()) return res.sendStatus(403);
+  const { action } = z.strictObject({ action: z.enum(["save", "delete"]) }).parse(req.body);
+  const lesson = load(res.locals.id);
+  await shareProgress(lesson.id, action === "save" ? practiceSummary(lesson) : null);
+  res.json({ ok: true });
+});
 router.post("/practice", (req,res)=>{
   const {id,action}=z.object({id:z.string(),action:z.enum(["review","forget"])}).parse(req.body);
   const lesson=load(res.locals.id);
